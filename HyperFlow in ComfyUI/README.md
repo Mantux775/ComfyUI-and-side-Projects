@@ -6,8 +6,7 @@ the spoken words. Hair, background and head motion stay exactly as in the clip.
 
 It builds on **squired's** workflow and article
 [HyperFlow in ComfyUI: 2X faster MiniMax H3 alternative + 6 GB VRAM](https://civitai.com/articles/40033/hyperflow-in-comfyui-2x-faster-minimax-h3-alternative-6gb-vram)
-(video: [youtu.be/Q9y4km0DKyw](https://youtu.be/Q9y4km0DKyw)). On Reddit someone pointed out that distant faces in it need a
-face recompute; this folder is our attempt at that.
+(video: [youtu.be/Q9y4km0DKyw](https://youtu.be/Q9y4km0DKyw)).
 
 ![Pier, face 24 to 35 px, face pass with the HyperFlow models of the workflow](images/pier_before_after_workflow_hyperflow.jpg)
 
