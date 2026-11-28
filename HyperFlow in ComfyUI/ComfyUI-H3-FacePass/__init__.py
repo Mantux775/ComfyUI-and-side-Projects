@@ -4,7 +4,7 @@ MiniMax H3 compresses 16 x 16 pixels into one latent cell. A face of 30 to 100 p
 turn to mush and the mouth only opens and closes like a puppet. This pack re-renders just the face:
 
 1. "H3 Face Track Crop": find and follow one face over the clip (OpenCV YuNet), cut a steady square around it and
-   scale it up (512 px by default).
+   scale it up (448 px by default).
 2. Encode the crops with the H3 video VAE and put them into an H3 AV latent with "H3 Video Into AV Latent", anchor the
    clip's own soundtrack with ComfyUI's MiniMaxH3AddGuide, and run the last step(s) of the pi-H3 schedule. At 512 px the
    face is large enough for eyes and visemes, and the anchored audio drives the lips.
@@ -46,12 +46,16 @@ def _image(frames):
 
 # ----------------------------------------------------------------------------- detection and tracking
 
-def _detect_all(frames):
+def _detect_all(frames, every=1):
+    """YuNet on every `every`-th frame (the track is interpolated and smoothed in between)."""
     h, w = frames[0].shape[:2]
     up = 2 if max(w, h) <= 1400 else 1          # small faces: detect on a 2x frame
     det = cv2.FaceDetectorYN.create(str(YUNET), "", (w * up, h * up), 0.6, 0.3, 30)
     out = []
-    for fr in frames:
+    for i, fr in enumerate(frames):
+        if i % every and i != len(frames) - 1:
+            out.append([])
+            continue
         img = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_RGB2BGR), (w * up, h * up), interpolation=cv2.INTER_CUBIC)
         _, faces = det.detect(img)
         res = []
@@ -74,13 +78,13 @@ def _segments(frames):
     return seg
 
 
-def _link(dets, n, seg):
+def _link(dets, n, seg, every=1):
     tracks = []
     for i, res in enumerate(dets):
         used = set()
         for tr in tracks:
             last_i = max(tr)
-            if i - last_i > 12 or seg[i] != seg[last_i]:
+            if i - last_i > 12 * every or seg[i] != seg[last_i]:
                 continue
             last = tr[last_i]
             best, bd = None, None
@@ -96,7 +100,7 @@ def _link(dets, n, seg):
         for k, d in enumerate(res):
             if k not in used:
                 tracks.append({i: d})
-    return [t for t in tracks if len(t) >= 0.35 * n]
+    return [t for t in tracks if len(t) >= 0.35 * n / every]
 
 
 def _ma(a, r):
@@ -104,7 +108,7 @@ def _ma(a, r):
     return np.convolve(pad, np.ones(2 * r + 1) / (2 * r + 1), mode="valid")
 
 
-def _smooth(tr, n, factor, seg):
+def _smooth(tr, n, factor, seg, every=1):
     idx = sorted(tr)
     cx, cy = (_ma(np.interp(range(n), idx, [tr[i][k] for i in idx]), 3) for k in ("cx", "cy"))
     size = _ma(np.interp(range(n), idx, [tr[i]["size"] for i in idx]), 7)
@@ -114,7 +118,7 @@ def _smooth(tr, n, factor, seg):
         boxes.append([int(round(cx[i] - s / 2)), int(round(cy[i] - s / 2 - 0.05 * s)), s])
     active = np.zeros(n, bool)                   # paste only next to a real detection (cuts, occlusion)
     for j in idx:
-        for k in range(max(0, j - 1), min(n, j + 2)):
+        for k in range(max(0, j - every), min(n, j + every + 1)):
             if seg[k] == seg[j]:
                 active[k] = True
     lms = np.stack([_ma(np.interp(range(n), idx, [tr[i]["lm"][k] for i in idx]), 2) for k in range(10)], axis=1)
@@ -146,18 +150,6 @@ def _face_mask(s, lm):
     return cv2.GaussianBlur(m, (k, k), 0.15 * de)[..., None]
 
 
-def _match_color(patch, region, mask):
-    """Lab colour of the new face to the old one inside the mask: brightness by mean only (keeps new detail)."""
-    sel = mask[..., 0] > 0.5
-    if sel.sum() < 50:
-        return patch
-    p = cv2.cvtColor(np.clip(patch, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
-    r = cv2.cvtColor(np.clip(region, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
-    for c in range(3):
-        pm, ps = p[..., c][sel].mean(), p[..., c][sel].std() + 1e-3
-        rm, rs = r[..., c][sel].mean(), r[..., c][sel].std() + 1e-3
-        p[..., c] = p[..., c] - pm + rm if c == 0 else (p[..., c] - pm) * min(1.5, rs / ps) + rm
-    return cv2.cvtColor(np.clip(p, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
 
 
 def _align(imgs, track, side):
@@ -193,20 +185,58 @@ def _align(imgs, track, side):
     return out, float(np.mean(offsets)) if offsets else None
 
 
-def _smooth_details(imgs, frames, track, side, radius):
-    """Original crop + the new detail (new minus original) averaged over +-radius frames: motion comes from the
-    original clip, eyes and lips from H3, without the frame-to-frame shimmer of a fresh render."""
+def _color_params(new, orig, track):
+    """One Lab correction for the whole track (no per-frame flicker): brightness by mean only, colour by mean and
+    spread, measured inside the face over every 4th active frame."""
+    acc = []
+    for i in range(0, len(new), 4):
+        if not track["active"][i]:
+            continue
+        x, y, s = track["boxes"][i]
+        side = new[i].shape[0]
+        m = _face_mask(side, [(v - (x if k % 2 == 0 else y)) * side / s for k, v in enumerate(track["landmarks"][i])])
+        if m is None:
+            continue
+        sel = m[..., 0] > 0.5
+        if sel.sum() < 50:
+            continue
+        p = cv2.cvtColor(new[i], cv2.COLOR_RGB2LAB).astype(np.float32)[sel]
+        r = cv2.cvtColor(orig[i].astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)[sel]
+        acc.append((p.mean(0), p.std(0) + 1e-3, r.mean(0), r.std(0) + 1e-3))
+    if not acc:
+        return None
+    pm, ps, rm, rs = (np.median([a[k] for a in acc], axis=0) for k in range(4))
+    gain = np.minimum(1.5, rs / ps)
+    gain[0] = 1.0
+    return pm, gain, rm
+
+
+def _apply_color(img, params):
+    pm, gain, rm = params
+    lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32)
+    return cv2.cvtColor(np.clip((lab - pm) * gain + rm, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+
+
+def _smooth_details(imgs, orig, track, radius):
+    """Original crop + the new detail (new minus original) averaged over +-radius frames (running sum): motion comes
+    from the original clip, eyes and lips from H3, without the frame-to-frame shimmer of a fresh render."""
     n = len(imgs)
-    orig = [_crop(frames[i], track["boxes"][i], side).astype(np.float32) for i in range(n)]
-    diff = [imgs[i].astype(np.float32) - orig[i] for i in range(n)]
+    act = np.array(track["active"], np.float32)
+    diff = np.stack([(imgs[i].astype(np.float32) - orig[i]) * act[i] for i in range(n)])
+    csum = np.concatenate([np.zeros_like(diff[:1]), np.cumsum(diff, axis=0)])
+    cnt = np.concatenate([[0.0], np.cumsum(act)])
     out = []
     for i in range(n):
-        nb = [diff[j] for j in range(max(0, i - radius), min(n, i + radius + 1)) if track["active"][j]]
-        out.append(np.clip(orig[i] + (np.mean(nb, axis=0) if nb else diff[i]), 0, 255).astype(np.uint8))
+        a, b = max(0, i - radius), min(n, i + radius + 1)
+        c = cnt[b] - cnt[a]
+        d = (csum[b] - csum[a]) / c if c > 0 else imgs[i].astype(np.float32) - orig[i]
+        out.append(np.clip(orig[i] + d, 0, 255).astype(np.uint8))
     return out
 
 
-def _paste(frame, patch_rgb, box, lm, color_match):
+def _paste(frame, patch_rgb, box, lm):
     x, y, s = box
     h, w = frame.shape[:2]
     patch = cv2.resize(patch_rgb, (s, s), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -220,8 +250,6 @@ def _paste(frame, patch_rgb, box, lm, color_match):
     region = frame[y0:y1, x0:x1].astype(np.float32)
     pm = mask[py0:py0 + (y1 - y0), px0:px0 + (x1 - x0)]
     pp = patch[py0:py0 + (y1 - y0), px0:px0 + (x1 - x0)]
-    if color_match:
-        pp = _match_color(pp, region, pm)
     out = frame.copy()
     out[y0:y1, x0:x1] = np.clip(region * (1 - pm) + pp * pm, 0, 255).astype(np.uint8)
     return out
@@ -236,8 +264,9 @@ class H3FaceTrackCrop:
     def INPUT_TYPES(cls):
         return {"required": {
             "images": ("IMAGE",),
-            "crop_size": ("INT", {"default": 512, "min": 256, "max": 1024, "step": 32,
-                                  "tooltip": "Side of the face crop for H3 (multiple of 32)."}),
+            "crop_size": ("INT", {"default": 448, "min": 256, "max": 1024, "step": 32,
+                                  "tooltip": "Side of the face crop for H3 (multiple of 32). 448 keeps the quality of 512 "
+                                             "at about 70 % of the time; 384 loses detail."}),
             "crop_factor": ("FLOAT", {"default": 2.2, "min": 1.5, "max": 4.0, "step": 0.1,
                                       "tooltip": "Crop side / face size. 2.2 = head; 3.0 = head and shoulders for "
                                                  "very small faces."}),
@@ -247,6 +276,9 @@ class H3FaceTrackCrop:
                                  "tooltip": "Faces smaller than this (median px) are ignored."}),
             "max_face": ("INT", {"default": 110, "min": 16, "max": 2048,
                                  "tooltip": "Faces larger than this are usually fine and are left alone."}),
+            "detect_every": ("INT", {"default": 3, "min": 1, "max": 8,
+                                     "tooltip": "Run the face detector on every N-th frame; the track is interpolated "
+                                                "and smoothed in between. 1 = every frame (slowest)."}),
         }}
 
     RETURN_TYPES = ("IMAGE", "H3_FACE_TRACK", "INT")
@@ -254,12 +286,12 @@ class H3FaceTrackCrop:
     FUNCTION = "run"
     CATEGORY = "H3 Face Pass"
 
-    def run(self, images, crop_size, crop_factor, face_index, min_face, max_face):
+    def run(self, images, crop_size, crop_factor, face_index, min_face, max_face, detect_every=3):
         _need_cv2()
         frames = _frames(images)
         n, (h, w) = len(frames), frames[0].shape[:2]
         seg = _segments(frames)
-        tracks = [t for t in _link(_detect_all(frames), n, seg)
+        tracks = [t for t in _link(_detect_all(frames, detect_every), n, seg, detect_every)
                   if min_face <= float(np.median([d["size"] for d in t.values()])) <= max_face]
         tracks.sort(key=lambda t: (len(t), np.median([d["size"] for d in t.values()])), reverse=True)
         if face_index >= len(tracks):
@@ -270,7 +302,7 @@ class H3FaceTrackCrop:
             track = {"boxes": [box] * n, "active": [False] * n, "landmarks": [[0.0] * 10] * n, "n": n,
                      "crop_size": crop_size}
         else:
-            track = _smooth(tracks[face_index], n, crop_factor, seg)
+            track = _smooth(tracks[face_index], n, crop_factor, seg, detect_every)
             track.update({"n": n, "crop_size": crop_size})
             LOG.info("H3 Face Pass: face %d in %d of %d frames, %.0f-%.0f px", face_index, len(tracks[face_index]), n,
                      *track["size_px"])
@@ -336,11 +368,16 @@ class H3FacePaste:
             imgs, off = _align(imgs, face_track, side)
             if off is not None:
                 LOG.info("H3 Face Pass: aligned the new face (mean offset %.2f eye distances)", off)
+        orig = [_crop(frames[i], face_track["boxes"][i], side).astype(np.float32) for i in range(n)]
+        if color_match:
+            params = _color_params(imgs, orig, face_track)
+            if params is not None:
+                imgs = [_apply_color(im, params) if face_track["active"][i] else im for i, im in enumerate(imgs)]
         if temporal_smoothing > 0:
-            imgs = _smooth_details(imgs, frames, face_track, side, temporal_smoothing)
+            imgs = _smooth_details(imgs, orig, face_track, temporal_smoothing)
         for i in range(n):
             if face_track["active"][i]:
-                frames[i] = _paste(frames[i], imgs[i], face_track["boxes"][i], face_track["landmarks"][i], color_match)
+                frames[i] = _paste(frames[i], imgs[i], face_track["boxes"][i], face_track["landmarks"][i])
         mm.soft_empty_cache()
         gc.collect()
         return (_image(frames),)

@@ -43,9 +43,14 @@ Times end to end, including model loading from RAM; peak VRAM of the ComfyUI pro
 | Run (1120 × 640, 124 frames = 5.2 s, 24 fps) | Time | Face size |
 |---|---|---|
 | Official pi-H3 DWD workflow, 4 steps | 151 s | 80 to 85 px |
-| HyperFlow workflow, 2 steps | 76 to 78 s | 64 to 70 px |
-| HyperFlow workflow, 4 steps | 120 s | 65 to 70 px |
-| Face fix, HyperFlow models, 512 px, 1 step | 77 s (20 to 56 s with models loaded) | 24 to 35 px |
+| HyperFlow workflow, 2 steps, with SelfLift | 66 to 78 s | 64 to 123 px |
+| HyperFlow workflow, 2 steps, without SelfLift | 46 to 48 s | 100 to 166 px |
+| HyperFlow workflow, 4 steps, with SelfLift | 120 s | 65 to 70 px |
+| Face fix alone, first version (512 px, detector on every frame) | 77 s cold, 35 s with models loaded | 24 to 35 px |
+| **Face fix alone, faster version (448 px, detector on every 3rd frame)** | **37 s with models loaded** | 24 to 35 px |
+| **HyperFlow 2 steps + face fix in one run** | **78 to 84 s** | 24 to 44 px |
+| **HyperFlow 4 steps + face fix in one run** | **92 to 97 s** | 20 to 43 px |
+| Audio first (full H3, 30 steps, 320 × 192), extra | + 38 to 52 s | |
 
 Extra motion in the head against the original clip (grey levels 0 to 255, lower is calmer) / change of the background:
 face only and smoothed (default) 2.0 to 2.5 / 1.7 to 1.9; aligned per frame 2.9 to 3.1 / 1.7 to 1.9; a large ellipse with
