@@ -286,7 +286,7 @@ const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', '
 // the defaults: speech first, then the own subjects at random (sounds only when switched on: in music they often
 // misfired); the look follows the music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
 // Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
-const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 5,
+const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 6,
   paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, gravity: 0.8, demo: true, micOn: true, mic: '', sysOn: true,
   sysdev: '', hud: false, lang: 'auto', preset: 'auto',
   // the own mix (preset "custom")
@@ -300,7 +300,9 @@ S.paused = false
 if ((S.v || 1) < 2 && S.order === 'all') S.order = 'speech'
 // and for those saved before the subjects changed more often: the old default 8 becomes 5
 if ((S.v || 1) < 3 && S.change_beats === 8) S.change_beats = 5
-S.v = 3
+// and once more for 1.1.0: the default became 6
+if ((S.v || 1) < 4 && S.change_beats === 5) S.change_beats = 6
+S.v = 4
 function save () {
   try { localStorage.setItem(STORE, JSON.stringify(S)) } catch (e) { /* private window */ }
 }
@@ -864,7 +866,8 @@ vec4 collage(vec2 p) {
   uv.y = 1.0 - uv.y;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
   vec4 t4 = texture(uAtlas, (vec2(mod(slot, 4.0), floor(slot / 4.0)) + clamp(uv, 0.003, 0.997)) / vec2(4.0, 2.0));
-  return vec4(t4.rgb, (uKey > 0.5 ? t4.a : 1.0) * vis);
+  vec2 e = smoothstep(0.0, 0.07, uv) * smoothstep(0.0, 0.07, 1.0 - uv);    // soft edges, as for the single subject
+  return vec4(t4.rgb, (uKey > 0.5 ? t4.a : 1.0) * vis * e.x * e.y);
 }
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;

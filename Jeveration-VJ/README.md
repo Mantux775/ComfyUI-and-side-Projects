@@ -10,9 +10,9 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.0.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.0.0/Jeveration-VJ-1.0.0.zip),
+1. Download [**Jeveration-VJ-1.1.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.1.0/Jeveration-VJ-1.1.0.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd`. Windows may warn because the file comes from the internet:
-   Run (or More info, Run anyway).
+   Run (or More info, Run anyway). To update, unpack it over the old folder: Python, the packages and the models stay.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
 3. The page opens by itself. Missing models are offered for download (Jeveration 17.9 GB, Whisper and CLAP 1.3 GB);
    if NVAI-open or Jeveration-Test is installed, their Jeveration files are used.
@@ -24,12 +24,15 @@ picture, the music drives the motion. Experimental.
 
 - **Three inputs at once:** the microphone (your words), the sound of this PC (YouTube, a music player, its singing
   too) and a demo beat.
-- **Speech first:** spoken and sung words become the subject, but only things that can be drawn ("love" is a heart);
-  each stays at least a second. Sounds such as a barking dog only when switched on.
+- **Speech first:** spoken and sung words become the subject, but only things that can be drawn ("love" is a heart).
+  Of several words the most particular thing wins, in a song the one just sung, between verses the song's theme. A
+  word from the microphone counts only when it is louder than the music around it. Sounds such as a barking dog only
+  when switched on.
 - **In between:** your own subjects at random, or about 20 per music style, each time with another colour, material
   and look, so the same subject does not come back the same.
 - **VJ effects:** six animation sets (pulse, tunnel, float, strobe, glitch, liquid) that switch with the beat, the
-  subject cut out over a nebula, glow or aurora background.
+  subject cut out over a nebula, glow or aurora background. Now and then it comes several times, as a collage of the
+  last pictures or as a kaleidoscope.
 - **Frees the graphics memory** after 5 minutes without an open page.
 
 ## Measured
