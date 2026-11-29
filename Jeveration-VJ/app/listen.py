@@ -70,53 +70,6 @@ FAMILIES = {
     "game": ["video game music", "chiptune music"],
 }
 GENRES = {label: fam for fam, labels in FAMILIES.items() for label in labels}
-# per music family: subjects and the looks that fit (about 15 to 20 each: with 4 to 6, rock and electro repeated
-# themselves too much)
-THEMES = {
-    "electronic": (["a pulsing neon ring", "a glowing wireframe tunnel", "a spinning neon cube", "laser beams in a grid",
-                    "a glowing disco ball", "an explosion of colorful light", "a neon pyramid", "a chrome robot head",
-                    "a holographic dolphin", "a neon jellyfish", "glowing equalizer bars of light",
-                    "a crystal sphere with lightning inside", "a neon palm tree", "a glowing DJ turntable",
-                    "a cyber dragon made of circuits", "a floating eye with neon rings", "a geometric neon flower",
-                    "a glowing sound wave", "an astronaut with a neon visor", "a neon tiger"], ["neon", "cyber", "holo", "electric", "chrome"]),
-    "rock": (["a burning guitar", "lightning bolts", "a flaming skull", "an electric storm", "a roaring lion",
-              "a motorcycle in flames", "a stone giant", "a screaming eagle", "a burning drum kit",
-              "a wolf howling at the moon", "an erupting volcano", "a black raven", "a thunderbird", "a broken chain",
-              "a crashing wave", "a rock tower struck by lightning", "a fire-breathing dragon", "a skull with wings",
-              "a burning rose", "a wild horse in a storm"], ["fire", "electric", "smoke", "photo", "chrome"]),
-    "metal": (["a dragon of fire", "a flaming skull", "a burning sword", "a demon mask", "a knight in black armor",
-               "a spiked iron crown", "a raven with burning eyes", "a skeleton warrior", "a hammer striking sparks",
-               "a black castle in a storm", "a horned helmet", "a serpent of fire", "a burning anvil",
-               "a war axe in flames", "a wolf skull"], ["fire", "electric", "smoke", "gold"]),
-    "pop": (["a glowing heart", "colorful bubbles", "a neon star", "a glowing butterfly", "a pink flamingo",
-             "a rainbow lollipop", "a heart-shaped balloon", "a sparkling crown", "a cute kitten", "a glitter shoe",
-             "a colorful parrot", "a dancing girl silhouette", "a bouquet of roses", "a candy heart",
-             "a glowing microphone", "a smiling sun", "a unicorn", "fireworks"], ["diffuse", "holo", "crystal", "liquid", "ink"]),
-    "hiphop": (["a golden crown", "a glowing boombox", "graffiti made of light", "a gold chain",
-                "a basketball on fire", "a lowrider car", "a spray paint can", "a golden microphone",
-                "a city skyline at night", "golden sneakers", "a lion with a crown", "a vinyl record", "a diamond",
-                "stacks of golden coins"], ["gold", "chrome", "neon", "photo"]),
-    "jazz": (["a golden saxophone", "swirls of golden smoke", "a glowing trumpet", "a double bass",
-              "a piano in the rain", "a cocktail glass", "a vintage microphone", "a black cat", "a red velvet curtain",
-              "a fedora hat", "a moonlit city street", "a spinning vinyl record", "a glowing cello"], ["liquid", "smoke", "gold", "ink"]),
-    "classical": (["flowing silk ribbons of light", "a glowing violin", "a crystal chandelier", "a grand piano",
-                   "a ballerina", "a marble statue", "a golden harp", "a swan on a lake", "a baroque palace",
-                   "a cello", "a rose under a glass dome", "a butterfly of light", "a golden pocket watch"], ["liquid", "crystal", "gold", "diffuse"]),
-    "ambient": (["a drifting nebula", "a glowing translucent jellyfish", "a floating crystal", "a spiral galaxy",
-                 "a glowing moon", "a floating island", "a whale swimming through stars", "a glowing lotus flower",
-                 "a ringed planet", "a waterfall of light", "a glowing tree", "a drifting feather", "an aurora",
-                 "a glowing deer", "a crystal cave", "a lighthouse in the fog"], ["space", "cosmic", "diffuse", "crystal"]),
-    "piano": (["glowing piano keys", "falling drops of light", "a moonlit feather", "a glowing grand piano",
-               "a paper boat", "a candle flame", "rain on a window", "a pocket watch", "a white rose", "a snowflake",
-               "a glowing music box", "a sleeping cat", "a dandelion seed", "a lantern on a lake"], ["diffuse", "crystal", "ink", "smoke"]),
-    "world": (["a glowing palm tree", "a colorful parrot", "a dancing flame", "a glowing flower",
-               "a sunset over the ocean", "a toucan", "a wooden drum", "a sea turtle", "a hibiscus flower",
-               "an elephant", "a tiger", "a hot air balloon", "a pineapple", "a lion", "a colorful mask"], ["diffuse", "ink", "fire", "liquid"]),
-    "game": (["a glowing pixel art spaceship", "a neon arcade joystick", "a retro pixel dragon", "glowing 8-bit stars",
-              "a pixel art heart", "a retro game controller", "a pixel mushroom", "a pixel art knight",
-              "a pixel alien", "a pixel coin", "a pixel ghost", "a retro rocket", "a pixel cat", "a pixel sword",
-              "a pixel castle"], ["neon", "cyber", "electric", "holo"]),
-}
 # a colour and a material at random on top, so the same subject comes back in another form
 COLORS = ["neon pink", "electric blue", "golden", "emerald green", "violet", "crimson", "silver", "turquoise", "amber",
           "ice blue", "rainbow colored", "white hot", "deep purple", "lime green"]
@@ -387,7 +340,7 @@ class Recent:
 def subject_from(text: str, strict: bool = False, animals: bool = True, recent: Recent | None = None,
                  now: float | None = None) -> str:
     """the one thing to draw for a line, or "".
-    Speech: the highest score, the thing named first a little ahead.
+    Speech: simply the first thing named (the microphone is a companion: what one says should come as said).
     Song (recent given): among the particular things the one just sung wins (not yet in the reading before; the
     song is read in overlapping windows), then the one sung more often; a line with only common things ('girl',
     'fire', 'tonight') keeps the song's theme, the particular thing sung most often lately ('ninja')."""
@@ -395,7 +348,7 @@ def subject_from(text: str, strict: bool = False, animals: bool = True, recent: 
     if not c:
         return ""
     if recent is None:
-        return max(enumerate(c), key=lambda x: x[1][1] + (0.2 if x[0] == 0 else 0.0))[1][0]
+        return c[0][0]
     now = time.time() if now is None else now
     keys = {key: n for _, _, key, n in c}
     new = recent.fresh(set(keys))

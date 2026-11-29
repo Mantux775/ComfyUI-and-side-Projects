@@ -10,7 +10,7 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.1.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.1.0/Jeveration-VJ-1.1.0.zip),
+1. Download [**Jeveration-VJ-1.2.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.2.0/Jeveration-VJ-1.2.0.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd`. Windows may warn because the file comes from the internet:
    Run (or More info, Run anyway). To update, unpack it over the old folder: Python, the packages and the models stay.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
@@ -24,12 +24,13 @@ picture, the music drives the motion. Experimental.
 
 - **Three inputs at once:** the microphone (your words), the sound of this PC (YouTube, a music player, its singing
   too) and a demo beat.
-- **Speech first:** spoken and sung words become the subject, but only things that can be drawn ("love" is a heart).
-  Of several words the most particular thing wins, in a song the one just sung, between verses the song's theme. A
-  word from the microphone counts only when it is louder than the music around it. Sounds such as a barking dog only
-  when switched on.
-- **In between:** your own subjects at random, or about 20 per music style, each time with another colour, material
-  and look, so the same subject does not come back the same.
+- **The music's subjects:** your own subjects at random, or thousands per music style: its own list and its look on
+  about 500 creatures and things (a neon fox for electro, a fox wearing a gold chain for hip-hop, a pixel art fox for
+  game music), each with another colour, material and look. The same thing comes back only after 60 others.
+- **Words on top:** sung and spoken words become the subject for a few seconds, only things that can be drawn
+  ("love" is a heart). In a song the thing just sung wins, between verses the song's theme; from the microphone the
+  first thing you name, when it is louder than the music around it. Sounds such as a barking dog only when switched
+  on.
 - **VJ effects:** six animation sets (pulse, tunnel, float, strobe, glitch, liquid) that switch with the beat, the
   subject cut out over a nebula, glow or aurora background. Now and then it comes several times, as a collage of the
   last pictures or as a kaleidoscope.

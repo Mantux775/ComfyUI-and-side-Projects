@@ -64,9 +64,10 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 import numpy as np  # noqa: E402
 
 from capture import SystemAudio, output_devices  # noqa: E402
-from listen import COLORS, MATERIALS, THEMES, Ears  # noqa: E402
+from listen import COLORS, MATERIALS, Ears  # noqa: E402
+from themes import THEMES, subject_for  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -109,14 +110,6 @@ STYLES = {
     "none": "",
 }
 # Music mode without a style detector yet: subjects by the energy of the music
-SUBJECTS = {
-    "calm": ["a glowing translucent jellyfish", "a luminous flower of light", "a floating crystal", "a glowing feather",
-             "a swirl of stardust", "a glowing whale", "a soft glowing moon"],
-    "drive": ["a pulsing neon ring", "a glowing wireframe sphere", "a tunnel of light", "a spinning neon cube",
-              "a glowing eye", "a mechanical heart of light", "a neon tiger head"],
-    "high": ["an explosion of colorful light", "a burst of fireworks", "a lightning storm", "a glowing phoenix",
-             "a shattering glass star", "a dragon of fire"],
-}
 DEFAULTS = {
     "order": "speech",        # what becomes the subject: speech = speech, then my subjects at random (the default:
                               # sounds misfired in music); all = speech, then sounds, then my subjects; none = only
@@ -138,8 +131,9 @@ FALLBACK_SUBJECT = "a glowing translucent jellyfish"
 MIN_HOLD_S = 1.0      # a recognized word or sound stays at least this long
 BLOCK_S = 6.0         # a noise (not an animal) does not push away a word or an animal younger than this
 STALE_S = 3.0         # an event that had to wait longer than this is dropped
-WORD_HOLD_S = 8.0     # without anything new the music takes over again after this long
-SOUND_HOLD_S = 8.0
+# without anything new the music takes over again after this long; the microphone is a companion, its word comes
+# briefly, the music's subjects are what the show is about
+HOLD_S = {"speech": 5.0, "lyric": 8.0, "sound": 8.0}
 
 
 def vary(subject: str, material: bool = True) -> str:
@@ -369,7 +363,8 @@ class Engine:
         self._beats_at_subject = 0
         self._subject_beats = 8     # how many beats the current subject stays (drawn at random)
         self._base = None           # the subject as listed, before colour and material were added
-        self._recent = []           # the last subjects: not again right away
+        self._recent = collections.deque(maxlen=60)   # the things of the last subjects: not again right away
+        self._mode = None
         self._var_key = None        # the subject the current variation belongs to
         self._var_subject = ""      # ... with its colour and material
         self._var_look = None       # ... and its look
@@ -417,20 +412,23 @@ class Engine:
     def _random_subject(self, s, f, ears):
         """between words and sounds: my subjects at random, else those of the music style, else by energy; a new one
         every change_beats beats (or after 20 s without beats)"""
-        if s["subjects"]:
-            pool = s["subjects"]
-        elif s["order"] == "none":
-            pool = [FALLBACK_SUBJECT]
-        else:
-            theme = THEMES.get(ears.get("music") or "")
-            pool = theme[0] if theme else SUBJECTS["calm" if f["energy"] < 0.25 else ("drive" if f["energy"] < 0.6 else "high")]
+        own = s["subjects"]
+        mode = "mine" if own else ("none" if s["order"] == "none" else "music")
         beats = f["beats"]
         stale = (self._subject is None or beats - self._beats_at_subject >= self._subject_beats
                  or (time.time() - self._subject_since > 12 and beats == self._beats_at_subject))
-        if stale or self._base not in pool:
-            fresh = [x for x in pool if x not in self._recent] or [x for x in pool if x != self._base] or pool
-            self._base = random.choice(fresh)
-            self._recent = (self._recent + [self._base])[-min(8, max(1, len(pool) - 2)):]
+        if stale or mode != self._mode or (own and self._base not in own):
+            self._mode = mode
+            if mode == "mine":
+                last = list(self._recent)[-min(60, max(1, len(own) * 2 // 3)):]
+                self._base = key = random.choice([x for x in own if x not in last] or own)
+            elif mode == "none":
+                self._base = key = FALLBACK_SUBJECT
+            else:
+                # the music's subjects: the style's own list, its templates on any creature or thing, or anything of
+                # the library (themes.py: thousands per style), the things of the last 60 not again
+                self._base, key = subject_for(ears.get("music"), set(self._recent))
+            self._recent.append(key)
             self._subject = self._base
             self._subject_since, self._beats_at_subject = time.time(), beats
             n = s["change_beats"]
@@ -458,7 +456,7 @@ class Engine:
                     continue
             cur = (*ev, now)
         self._event = cur
-        if cur is None or now - cur[0] >= (WORD_HOLD_S if cur[2] in ("speech", "lyric") else SOUND_HOLD_S):
+        if cur is None or now - cur[0] >= HOLD_S.get(cur[2], 8.0):
             return None
         return cur
 
@@ -487,7 +485,8 @@ class Engine:
             self._var_key, self._revary = (kind, base), False
             for _ in range(8):
                 look = self._pick_look(s, ears)
-                subject = base if kind == "mine" else vary(base, material=not STYLES[look].startswith("made of"))
+                subject = base if kind == "mine" else vary(
+                    base, material=not STYLES[look].startswith("made of") and "made of" not in base)
                 if (subject, look) not in self._used:
                     break
             self._var_subject, self._var_look = subject, look

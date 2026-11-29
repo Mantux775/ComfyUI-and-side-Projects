@@ -594,6 +594,10 @@ async function applyMic () {
       echoCancellation: true, noiseSuppression: false, autoGainControl: true } })
     mic.stream = stream
     mic.dev = want
+    // the microphone can drop out (another program takes it, a headset sleeps): then it is fetched again
+    for (const tr of stream.getAudioTracks()) {
+      tr.onended = () => { if (mic.stream === stream) { stopMic(); setTimeout(applyMic, 1000) } }
+    }
     mic.src = ac.createMediaStreamSource(stream)
     mic.tap = await makeTap('voice')
     mic.src.connect(mic.tap.node)
@@ -1111,6 +1115,7 @@ function caption (now) {
   } else capKey = ''
   $('caption').classList.toggle('on', S.hud && now < capUntil)
 }
+let micHeardAt = 0
 function hudUpdate (now) {
   renderFrames++
   if (now - rfAt > 1000) { renderFps = renderFrames * 1000 / (now - rfAt); renderFrames = 0; rfAt = now }
@@ -1118,6 +1123,13 @@ function hudUpdate (now) {
   caption(now)
   if (now - hudAt < 250) return
   hudAt = now
+  // no sound at all from the microphone for 5 s (switched off, taken by another program, not started): say so
+  if (mic.meter) {
+    const buf = new Float32Array(mic.meter.fftSize)
+    mic.meter.getFloatTimeDomainData(buf)
+    for (const v of buf) if (Math.abs(v) > 0.0005) { micHeardAt = now; break }
+  }
+  const micQuiet = started && S.micOn && now - micHeardAt > 5000
   const pics = stat.frames.length > 1 ? (stat.frames.length - 1) * 1000 / (stat.frames[stat.frames.length - 1] - stat.frames[0]) : 0
   const num = (x, d) => (DE ? x.toFixed(d).replace('.', ',') : x.toFixed(d))
   const lines = [
@@ -1127,7 +1139,8 @@ function hudUpdate (now) {
   const e = srv.ears
   if (e && S.order !== 'none') {
     const fresh = e.heard && Date.now() / 1000 - (e.speech_at || 0) < 15
-    lines.push(`${t('gehört', 'heard')}: ${fresh ? '"' + e.heard.slice(0, 40) + '"' : '–'}` +
+    lines.push(`${t('gehört', 'heard')}: ${micQuiet ? t('Mikrofon still', 'microphone silent')
+      : fresh ? '"' + e.heard.slice(0, 40) + '"' : '–'}` +
       (live ? ` · ${t('Gesang', 'singing')}: ${e.sung && Date.now() / 1000 - (e.sung_at || 0) < 8
         ? '"' + e.sung.slice(0, 40) + '"' : '–'}` : '') + ` · ${t('Geräusch', 'sound')}: ` +
       `${e.sound_label ? e.sound_label + ' ' + Math.round(e.sound_p * 100) + ' %' : '–'} · ${t('Stil', 'style')}: ${e.music || '–'}`)
