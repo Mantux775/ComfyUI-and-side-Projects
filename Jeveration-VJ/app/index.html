@@ -132,11 +132,11 @@
   <label class="f"><span data-de="Empfindlichkeit" data-en="Sensitivity"></span> <input type="range" id="sens" min="0.3" max="3" step="0.05"><span class="val" id="sens-v"></span></label>
 
   <h3 data-de="Motive" data-en="Subjects"></h3>
-  <p class="hint" data-de="Gesprochenes hat Vorrang (deine Wörter vor Gesang), dann Geräusche (Tiere vor anderen), jedes bleibt mindestens 1 s. Dazwischen kommen deine Motive in zufälliger Reihenfolge; ohne eigene wählt der Musikstil."
-     data-en="Speech comes first (your words before singing), then sounds (animals before others), each stays at least 1 s. In between your own subjects come at random; without any, the music style chooses."></p>
+  <p class="hint" data-de="Gesprochenes hat Vorrang (deine Wörter vor Gesang), jedes bleibt mindestens 1 s. Dazwischen kommen deine Motive in zufälliger Reihenfolge; ohne eigene wählt der Musikstil. Geräusche (Tiere, auch „wau wau“ oder „miau“) nur, wenn hier eingeschaltet: In Musik gibt es dabei oft Fehlalarme."
+     data-en="Speech comes first (your words before singing), each stays at least 1 s. In between your own subjects come at random; without any, the music style chooses. Sounds (animals, also “woof woof” or “meow”) only when switched on here: in music they often misfire."></p>
   <label class="f wide"><span data-de="Vorrang" data-en="Priority"></span> <select id="order">
-    <option value="all" data-de="Gesprochenes, Geräusche, Motive" data-en="Speech, sounds, subjects"></option>
     <option value="speech" data-de="Gesprochenes, Motive" data-en="Speech, subjects"></option>
+    <option value="all" data-de="Gesprochenes, Geräusche, Motive" data-en="Speech, sounds, subjects"></option>
     <option value="none" data-de="Nur Motive (nicht zuhören)" data-en="Subjects only (no listening)"></option>
   </select></label>
   <label class="f wide"><span data-de="Gesprochene Sprache" data-en="Spoken language"></span> <select id="lang">
@@ -276,10 +276,10 @@ let animTarget = {}, animSet = '', animBeats = 0, animNext = 24, animAt = 0
 
 // ------------------------------------------------------------------ settings
 const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', 'paused', 'lang', 'sens']
-// the defaults: speech first, then sounds, then the own subjects at random; the look follows the
-// music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
+// the defaults: speech first, then the own subjects at random (sounds only when switched on: in music they often
+// misfired); the look follows the music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
 // Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
-const DEF = { order: 'all', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 8,
+const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 8,
   paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, demo: true, micOn: true, mic: '', sysOn: true,
   sysdev: '', hud: false, lang: 'auto', preset: 'auto',
   // the own mix (preset "custom")
@@ -289,6 +289,9 @@ const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
 let S = { ...DEF }
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch (e) { /* defaults */ }
 S.paused = false
+// once for settings saved before sounds became opt-in: the old default "all" becomes "speech"; the rest is kept
+if ((S.v || 1) < 2 && S.order === 'all') S.order = 'speech'
+S.v = 2
 function save () {
   try { localStorage.setItem(STORE, JSON.stringify(S)) } catch (e) { /* private window */ }
 }

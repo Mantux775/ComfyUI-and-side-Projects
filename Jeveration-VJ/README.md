@@ -55,7 +55,8 @@ beats; a dice button mixes a new one.
 - [x] Microphone, system audio (WASAPI loopback) and demo beat at the same time; a beat two inputs hear counts once
 - [x] Words from the microphone and from singing in the system audio (Whisper only when the voice detector hears
   speech; English first, then German); German single words such as "Rakete" are understood
-- [x] Sounds (animals before other noises; other noises only while no one talks and no music plays)
+- [x] Sounds, off by default since they misfire in music (also "woof woof" or "meow" heard in singing); switched on,
+  animals come before other noises, and other noises only while no one talks and no music plays
 - [x] Subject lists per music style with random colour, material and look; own subjects
 - [x] Six animation sets, switching by themselves, dice; effects (spin, sway, drift, warp, pulse, zoom, shake, flash,
   invert, RGB split, glitch, pixelate, colour cycle, trails, tunnel, kaleidoscope, mirror)

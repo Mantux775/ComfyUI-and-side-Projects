@@ -229,13 +229,15 @@ def clean_text(text: str) -> str:
     return " ".join(re.sub(r"[^a-z' ]", " ", t).split())
 
 
-def subject_from(text: str, strict: bool = False) -> str:
+def subject_from(text: str, strict: bool = False, animals: bool = True) -> str:
     """'look there is a big red rocket flying over the town' -> 'big red rocket and town': up to three things that can
     be drawn, colour and size words stay with the thing after them; 'woof' is a dog, 'love' a heart. Words that are not
     known as things only count in a short call of one or two words ('toaster'): from a long sung line they are mostly
     no thing at all; a misheard one is looked up by similarity ('rackete' is a rocket). strict: only known things (for
-    words sung in the music, where Whisper mishears a lot)."""
-    words = [ONOMATOPOEIA.get(w, w) for w in re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower())]
+    words sung in the music, where Whisper mishears a lot). animals=False: 'woof', 'meow' and the like are not heard at
+    all (sounds are off; in music Whisper heard them where there were none)."""
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower())
+    words = [ONOMATOPOEIA.get(w, w) for w in words] if animals else [w for w in words if w not in ONOMATOPOEIA]
     content = [w for w in words if w not in STOP and "'" not in w]
     things, unknown, pending = [], [], []
     prev_noun = False                # two things in a row are one: fire truck, teddy bear, palm tree
@@ -467,7 +469,7 @@ class Ears:
         if not clean or clean in HALLUCINATED or SUBTITLES.search(text.lower()):
             return
         now = time.time()
-        phrase = subject_from(clean, strict=source == "music")
+        phrase = subject_from(clean, strict=source == "music", animals=self.wanted["sounds"])
         if source == "voice":
             self._set(heard=text, speech_at=now)
             if phrase:   # also the same word again: it comes back when the music had taken over in between
@@ -512,13 +514,13 @@ class Ears:
                                       without_timestamps=True, condition_on_previous_text=False)
         text = " ".join(x.text.strip() for x in segs).strip()
         if (ring is self.voice and self.lang is None and len(clip) < 2.5 * VAD_RATE
-                and not subject_from(clean_text(text), strict=True)):
+                and not subject_from(clean_text(text), strict=True, animals=self.wanted["sounds"])):
             # a short call that gave no thing: English first, then German, so try the other one
             other = "de" if lang == "en" else "en"
             segs, _ = model.transcribe(clip, task="translate", language=other, beam_size=1, vad_filter=False,
                                        without_timestamps=True, condition_on_previous_text=False)
             again = " ".join(x.text.strip() for x in segs).strip()
-            if subject_from(clean_text(again), strict=True):
+            if subject_from(clean_text(again), strict=True, animals=self.wanted["sounds"]):
                 text, lang = again, other
         k["read"] += 1
         self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)

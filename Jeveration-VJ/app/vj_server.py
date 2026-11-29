@@ -117,8 +117,9 @@ SUBJECTS = {
              "a shattering glass star", "a dragon of fire"],
 }
 DEFAULTS = {
-    "order": "all",           # what becomes the subject: all = speech, then sounds, then my subjects at random;
-                              # speech = speech, then my subjects; none = only my subjects (no listening)
+    "order": "speech",        # what becomes the subject: speech = speech, then my subjects at random (the default:
+                              # sounds misfired in music); all = speech, then sounds, then my subjects; none = only
+                              # my subjects (no listening)
     "subjects": [],           # my subjects (one per line in the page): between words and sounds they come at random
     "style": "auto",          # the look; auto follows the music style
     "speed": 0.2,             # morph progress per picture (1 = a new seed every picture)
