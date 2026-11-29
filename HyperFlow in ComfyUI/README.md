@@ -1,6 +1,6 @@
 # Face fix for HyperFlow in ComfyUI
 
-A fix for small, distant faces in MiniMax H3 videos made with squired's workflow
+A fix for small, distant faces in MiniMax H3 videos made with cgpixel23's workflow
 [HyperFlow in ComfyUI: 2X faster MiniMax H3 alternative + 6 GB VRAM](https://civitai.com/articles/40033/hyperflow-in-comfyui-2x-faster-minimax-h3-alternative-6gb-vram)
 (video: [youtu.be/Q9y4km0DKyw](https://youtu.be/Q9y4km0DKyw)). It re-renders only the face at 448 px with the clip's own
 soundtrack anchored and pastes it back: clear eyes and lips that follow the words. Hair, background and head motion stay
@@ -87,7 +87,7 @@ hair and background 5.6 to 5.8 / 3.4 to 5.5. A video restorer alone (SeedVR2 7B)
 
 ## Credits and licenses
 
-- Workflow and article: squired, [civitai.com/articles/40033](https://civitai.com/articles/40033/hyperflow-in-comfyui-2x-faster-minimax-h3-alternative-6gb-vram)
+- Workflow, article and video: cgpixel23 (CG Pixel), [civitai.com/articles/40033](https://civitai.com/articles/40033/hyperflow-in-comfyui-2x-faster-minimax-h3-alternative-6gb-vram)
 - pi-H3: [Lakonik/pi-H3](https://huggingface.co/Lakonik/pi-H3), [ComfyUI-piFlow](https://github.com/Lakonik/ComfyUI-piFlow);
   HyperFlow: [Video Rebirth](https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash),
   [BennyDaBall](https://huggingface.co/BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI);
