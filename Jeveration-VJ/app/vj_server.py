@@ -36,9 +36,25 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
+sys.path.insert(0, str(APP))   # started with python -I (the start file does that), the app folder is not on the path
 PORT = int(os.environ.get("VJ_PORT", "8136"))
-MODELS = Path(os.environ.get("VJ_MODELS", ROOT / "models" / "jeveration"))
-CODE = Path(os.environ.get("VJ_JEVERATION_CODE", ROOT / "code"))
+MODEL_ROOT = Path(os.environ.get("VJ_MODEL_ROOT", ROOT / "models"))   # own downloads; VJ_MODELS: a Jeveration folder
+PARK_AFTER_S = float(os.environ.get("VJ_PARK_AFTER_S", "300"))      # no page that long: free the graphics memory
+
+import models as modelfiles  # noqa: E402
+
+
+def _code_dir() -> Path:
+    """Jeveration's inference code: VJ_JEVERATION_CODE, the copy the setup puts next to the app, or NVAI-open's"""
+    if os.environ.get("VJ_JEVERATION_CODE"):
+        return Path(os.environ["VJ_JEVERATION_CODE"])
+    for c in [ROOT / "code"] + [d / "jeveration" / "code" for d in modelfiles._nvai_data()]:
+        if (c / "jeveration" / "pipeline.py").is_file():
+            return c
+    return ROOT / "code"
+
+
+CODE = _code_dir()
 if os.environ.get("VJ_TORCH_SITE"):
     sys.path.append(os.environ["VJ_TORCH_SITE"])
 sys.path.insert(0, str(CODE))
@@ -186,7 +202,7 @@ def free_gib() -> float:
 # under autocast(bfloat16) anyway, so their linear layers go to the card in bfloat16; Qwen's word table stays in system
 # RAM and goes onto the card as a copy only when there is room. The pixels are the same as with the project's pipeline.
 
-def _load(torch):
+def _load(torch, dirs: dict):
     import warnings
 
     from jeveration import pipeline as jp
@@ -214,7 +230,7 @@ def _load(torch):
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
-    lm, visual = jp.load_backbone(str(MODELS / "qwen3.5-4b"), torch.bfloat16)
+    lm, visual = jp.load_backbone(str(dirs["qwen"]), torch.bfloat16)
     lm.embed_tokens = CpuEmbedding(lm.embed_tokens.weight)
     model = jp.Jeveration(lm, visual).eval()
     linear_bf16(model.head)
@@ -226,10 +242,10 @@ def _load(torch):
     left = jp.fix_kernel_configs()
     if left:
         warnings.warn(f"{len(left)} linear-attention kernel(s) keep their autotuning")
-    lat_mean, lat_std = model.load_weights(str(MODELS / "jeveration" / "jeveration.pt"))
-    tok = jp.load_text_tokenizer(str(MODELS / "qwen3.5-4b"))
-    codec = jp.ImageCodec(str(MODELS / "tatitok"), str(MODELS / "clip"))
-    codec.load_decoder(str(MODELS / "jeveration" / "decoder512.pt"))
+    lat_mean, lat_std = model.load_weights(str(dirs["jeveration"] / "jeveration.pt"))
+    tok = jp.load_text_tokenizer(str(dirs["qwen"]))
+    codec = jp.ImageCodec(str(dirs["tatitok"]), str(dirs["clip"]))
+    codec.load_decoder(str(dirs["jeveration"] / "decoder512.pt"))
     linear_bf16(codec.decoder)
     codec.to(dev)
     model.set_codebook(codec.codebook, lat_mean, lat_std)
@@ -247,11 +263,89 @@ def _load(torch):
         return cache[key]
 
     codec.text_guidance = text_guidance
+    pipe.tg_cache = cache
     torch.cuda.empty_cache()
     emb = lm.embed_tokens
     if free_gib() >= emb.table.numel() * emb.table.element_size() / 2**30 + 0.6:
         emb.on_gpu = emb.table.to(dev)
     return pipe
+
+
+def cutout_alpha(torch, img):
+    """The subject's alpha for the cut-out: the soft key on brightness (the prompts ask for a pure black background), but
+    only where that black is connected to the border of the picture: dark parts inside the subject (eye sockets, a
+    black cat, shadows) stay opaque; with the key alone they turned transparent. A flood fill from the border over the
+    dark blocks of a 128 x 128 grid (a block is dark only when all of it is, so thin bright lines hold), on the GPU."""
+    F = torch.nn.functional
+    lum = 0.299 * img[:, 0:1] + 0.587 * img[:, 1:2] + 0.114 * img[:, 2:3]
+    key = ((lum - 0.035) / (0.2 - 0.035)).clamp(0, 1)
+    key = key * key * (3 - 2 * key)
+    dark = (F.max_pool2d(lum, 4) < 0.2).float()
+    bg = torch.zeros_like(dark)
+    bg[..., 0, :] = 1
+    bg[..., -1, :] = 1
+    bg[..., :, 0] = 1
+    bg[..., :, -1] = 1
+    bg *= dark
+    for i in range(256):
+        grown = F.max_pool2d(bg, 3, 1, 1) * dark
+        if i % 16 == 15 and torch.equal(grown, bg):
+            break
+        bg = grown
+    bg = F.interpolate(bg, size=lum.shape[-2:], mode="bilinear", align_corners=False)
+    return key + (1 - key) * (1 - bg)
+
+
+class Downloads:
+    """the model download as a child process (models.py), with its progress for the page"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.info = {"running": False, "fraction": 0.0, "done_gb": 0.0, "total_gb": 0.0, "label": "", "error": None}
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.info)
+
+    def start(self, groups: list[str]) -> None:
+        with self.lock:
+            if self.info["running"] or not groups:
+                return
+            self.info.update(running=True, error=None, fraction=0.0, done_gb=0.0, total_gb=0.0, label="")
+        threading.Thread(target=self._run, args=(groups,), daemon=True, name="download").start()
+
+    def _run(self, groups: list[str]) -> None:
+        cmd = [sys.executable, "-I", "-X", "utf8", str(APP / "models.py"), "--models", str(MODEL_ROOT), "--progress"]
+        for g in groups:
+            cmd += ["--group", g]
+        if os.environ.get("VJ_DOWNLOAD_ONLY_SMALL"):
+            cmd += ["--only", "small"]   # tests: only the small files
+        log = []
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                 errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            for line in p.stdout:
+                line = line.rstrip()
+                if line.startswith("##P "):
+                    parts = line.split(" ", 4)
+                    with self.lock:
+                        self.info.update(fraction=float(parts[1]), done_gb=round(int(parts[2]) / 1e9, 2),
+                                         total_gb=round(int(parts[3]) / 1e9, 2), label=parts[4] if len(parts) > 4 else "")
+                elif line.strip():
+                    print("[download]", line, flush=True)
+                    log = (log + [line])[-8:]
+            code = p.wait()
+            err = None if code == 0 else (log[-1] if log else f"exit {code}")
+        except Exception as e:
+            err = str(e)
+        with self.lock:
+            self.info.update(running=False, error=err)
+        if ENGINE:
+            with ENGINE.lock:
+                ENGINE.lock.notify_all()
+
+
+DOWNLOADS = Downloads()
 
 
 # ---------------------------------------------------------------- the engine
@@ -264,7 +358,7 @@ class Engine:
         self.lock = threading.Condition()
         self.settings = dict(DEFAULTS)
         self.features = {"energy": 0.0, "bass": 0.0, "mid": 0.0, "treble": 0.0, "bpm": 0.0, "beats": 0}
-        self.frame = None           # bytes, raw RGB
+        self.frame = None           # bytes, raw RGBA (the alpha cuts the subject out)
         self.frame_id = 0
         self.info = {"state": "starting", "error": None, "ms": None, "gen_fps": None, "prompt": "", "shown": "",
                      "source": "", "table_on_gpu": None, "load_s": None}
@@ -407,6 +501,22 @@ class Engine:
             from jeveration.images import to_uint8
             from jeveration.random_state import sample_random_state
 
+            # the models: until they are there, the page offers the download
+            self.on_missing_done = False
+            while True:
+                st = modelfiles.state(MODEL_ROOT)
+                with self.lock:
+                    self.info["models"] = st
+                if st["jeveration"]["ok"] and st["ears"]["ok"]:
+                    break
+                with self.lock:
+                    self.info["state"] = "models missing"
+                if self.on_ready and not self.on_missing_done:
+                    self.on_missing_done = True
+                    threading.Thread(target=self.on_ready, daemon=True).start()
+                with self.lock:
+                    self.lock.wait(3.0)
+            dirs = modelfiles.jeveration_dirs(MODEL_ROOT)
             t0 = time.perf_counter()
             if EARS:
                 # Whisper and CLAP first: their graphics memory has to be in place before Jeveration decides where
@@ -425,8 +535,45 @@ class Engine:
                     f"andere KI-Programme schließen und Jeveration-VJ neu starten.".replace(".", ",", 2),
                     f"Only {free:.1f} GB of graphics memory are free, Jeveration needs about {need} GB. Close games "
                     f"or other AI apps and restart Jeveration-VJ."))
-            pipe = _load(torch)
+            pipe = _load(torch, dirs)
             m, dev = pipe.model, pipe.device
+            table_gib = m.lm.embed_tokens.table.numel() * m.lm.embed_tokens.table.element_size() / 2**30
+
+            def park():
+                """nobody watches for a while: Jeveration into RAM, the ears let go, the graphics memory is free"""
+                m.lm.embed_tokens.on_gpu = None
+                vis, m.visual = m.visual, None
+                try:
+                    m.to("cpu")
+                finally:
+                    m.visual = vis
+                pipe.codec.to("cpu")
+                pipe.tg_cache.clear()
+                if EARS:
+                    EARS.park()
+                import gc
+                gc.collect()
+                torch.cuda.empty_cache()
+
+            def unpark():
+                """a page is back: the ears first (their memory before the word table decides), then Jeveration"""
+                if free_gib() < 11.5 + 1.0:
+                    raise MemoryError(t(f"Nur {free_gib():.1f} GB Grafikspeicher frei; ein anderes Programm braucht "
+                                        f"ihn gerade.".replace(".", ",", 1),
+                                        f"Only {free_gib():.1f} GB of graphics memory free; another program uses it."))
+                if EARS:
+                    try:
+                        EARS.preload()
+                    except Exception:
+                        traceback.print_exc()
+                vis, m.visual = m.visual, None
+                try:
+                    m.to(dev)
+                finally:
+                    m.visual = vis
+                pipe.codec.to(dev)
+                if free_gib() >= table_gib + 0.6:
+                    m.lm.embed_tokens.on_gpu = m.lm.embed_tokens.table.to(dev)
             self.info.update(state="warming up", table_on_gpu=pipe.model.lm.embed_tokens.on_gpu is not None)
 
             def new_state():
@@ -438,13 +585,16 @@ class Engine:
                 probs = torch.softmax(logits.float(), -1)
                 g = torch.Generator(device=dev).manual_seed(code_seed)
                 codes = torch.multinomial(probs.view(-1, probs.shape[-1]), 1, generator=g).view(1, m.n_tok)
-                return to_uint8(pipe.codec.decode(codes, [text]))[0]
+                img = pipe.codec.decode(codes, [text]).clamp(0, 1)
+                rgba = torch.cat([img, cutout_alpha(torch, img)], 1)
+                return (rgba * 255).round().to(torch.uint8).permute(0, 2, 3, 1)[0].cpu().numpy()
 
             prompt_key, ids, mask, code_seed = None, None, None, 0
             sa, ta = new_state()
             sb, tb = new_state()
             alpha = 0.0
             last_beats, times = 0, []
+            parked = False
             # one picture before anyone watches: Triton translates its kernels on the first call (about 3 s)
             with torch.inference_mode():
                 warm = "a glowing crystal, " + STYLES["space"]
@@ -470,11 +620,34 @@ class Engine:
                     if SYSAUDIO:
                         SYSAUDIO.set(s["system_device"] if s["system"] and not no_viewer else None)
                     if idle:
-                        # paused, or no page open: draw nothing (other programs keep the GPU to themselves)
+                        # paused, or no page open: draw nothing (other programs keep the GPU to themselves); after a
+                        # while without a page the graphics memory is freed as well
+                        if no_viewer and not parked and time.time() - self.last_viewer > PARK_AFTER_S:
+                            park()
+                            parked = True
+                            print(t("Grafikspeicher freigegeben (niemand schaut zu).",
+                                    "Graphics memory freed (nobody is watching)."), flush=True)
                         with self.lock:
-                            self.info["state"] = "paused" if s["paused"] else "waiting for a viewer"
+                            self.info["state"] = "parked" if parked else ("paused" if s["paused"] else "waiting for a viewer")
                             self.lock.wait(0.5)
                         continue
+                    if parked:
+                        with self.lock:
+                            self.info.update(state="waking up", error=None)
+                        try:
+                            t_wake = time.perf_counter()
+                            unpark()
+                            parked = False
+                            prompt_key = None
+                            sa, ta = new_state()
+                            sb, tb = new_state()
+                            print(t(f"Wieder geladen in {time.perf_counter() - t_wake:.1f} s.",
+                                    f"Loaded again in {time.perf_counter() - t_wake:.1f} s."), flush=True)
+                        except MemoryError as e:
+                            with self.lock:
+                                self.info.update(state="parked", error=str(e))
+                                self.lock.wait(3.0)
+                            continue
                     start = time.perf_counter()
                     new_beats = f["beats"] - last_beats
                     last_beats = f["beats"]
@@ -567,7 +740,8 @@ class Handler(BaseHTTPRequestHandler):
             if "page=1" in u.query:   # the page itself (other callers do not count as an open page)
                 ENGINE.last_page = time.time()
             with ENGINE.lock:
-                return self._json({"boot": BOOT, "settings": ENGINE.settings, "features": ENGINE.features, **ENGINE.info,
+                return self._json({"boot": BOOT, "download": DOWNLOADS.snapshot(), "settings": ENGINE.settings,
+                                   "features": ENGINE.features, **ENGINE.info,
                                    "frame": ENGINE.frame_id, "styles": list(STYLES),
                                    "ears": EARS.snapshot() if EARS else None})
         if u.path == "/live" and SYSAUDIO:
@@ -585,6 +759,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, frame, "application/octet-stream", {
                 "X-Frame": str(fid), "X-Size": str(SIZE), "X-Ms": str(info.get("ms") or ""),
                 "X-Prompt": urllib.parse.quote(info.get("prompt") or ""), "X-Source": info.get("source") or "",
+                "X-Channels": "4",
                 "X-Shown": urllib.parse.quote(info.get("shown") or "")})
         return self._send(404, b"not found", "text/plain")
 
@@ -609,6 +784,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "bad json"}, 400)
         if self.path == "/settings":
             return self._json(ENGINE.update_settings(data))
+        if self.path == "/models/download":
+            st = modelfiles.state(MODEL_ROOT)
+            DOWNLOADS.start([g for g in ("jeveration", "ears") if not st[g]["ok"]])
+            return self._json(DOWNLOADS.snapshot())
         if self.path == "/features":
             ENGINE.update_features(data)
             return self._json({"ok": True})
@@ -618,6 +797,12 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+
+    def handle_error(self, request, client_address):
+        # a page that closes while it waits for a picture: no traceback in the console for that
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def main():
@@ -632,7 +817,7 @@ def main():
                 f"Port {PORT} is in use: is Jeveration-VJ running already? Close the other window."), flush=True)
         sys.exit(1)
     import torch
-    EARS = Ears(ROOT / "models", "cuda" if torch.cuda.is_available() else "cpu")
+    EARS = Ears(MODEL_ROOT, "cuda" if torch.cuda.is_available() else "cpu")
     SYSAUDIO = SystemAudio(EARS)
     ENGINE = Engine()
     if "--open" in sys.argv:

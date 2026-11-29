@@ -1,0 +1,3 @@
+# The start files of Jeveration-VJ keep their Windows line endings, also in a ZIP download from GitHub
+# (with LF only, cmd.exe can miss the labels that goto jumps to)
+Jeveration-VJ/*.cmd -text

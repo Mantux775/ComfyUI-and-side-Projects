@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
+import models as modelfiles
 from german import GERMAN
 
 RATE = 48000
@@ -386,7 +387,7 @@ class Ears:
                 from faster_whisper import WhisperModel
                 from faster_whisper.vad import get_speech_timestamps
                 gpu = self.device == "cuda"
-                model = WhisperModel(str(self.models / "whisper-small"), device="cuda" if gpu else "cpu",
+                model = WhisperModel(str(modelfiles.ear_dirs(self.models)["whisper"]), device="cuda" if gpu else "cpu",
                                      compute_type="float16" if gpu else "int8", cpu_threads=4)
                 noise = (np.random.default_rng(0).standard_normal(VAD_RATE) * 0.01).astype(np.float32)
                 get_speech_timestamps(noise)
@@ -403,7 +404,7 @@ class Ears:
                 import torch
                 from transformers import ClapModel, ClapProcessor
 
-                path = str(self.models / "clap")
+                path = str(modelfiles.ear_dirs(self.models)["clap"])
                 dev = torch.device(self.device)
                 dtype = torch.float16 if self.device == "cuda" else torch.float32
                 model = ClapModel.from_pretrained(path, dtype=dtype).eval().to(dev)
@@ -425,6 +426,14 @@ class Ears:
                 self._clap = c
                 self._set(sounds="listening")
             return self._clap
+
+    def park(self) -> None:
+        """let go of Whisper and CLAP (their graphics memory); preload() brings them back"""
+        with self._whisper_lock:
+            self._whisper = None
+        with self._clap_lock:
+            self._clap = None
+        self._set(speech="off", sounds="off")
 
     @staticmethod
     def _audio_emb(c: dict, a: np.ndarray):
