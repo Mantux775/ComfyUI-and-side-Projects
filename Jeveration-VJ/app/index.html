@@ -115,7 +115,8 @@
 </div>
 
 <div id="panel" class="open">
-  <h2>Jeveration-VJ <button id="fs" data-de="Vollbild" data-en="Full screen"></button></h2>
+  <h2><span>Jeveration-VJ <small id="version" style="color: var(--dim); font-weight: 400; font-size: 11px"></small></span>
+    <button id="fs" data-de="Vollbild" data-en="Full screen"></button></h2>
 
   <h3 data-de="Eingänge" data-en="Inputs"></h3>
   <div class="src"><label><input type="checkbox" id="mic-on"> <span data-de="Mikrofon" data-en="Microphone"></span></label>
@@ -153,7 +154,7 @@
   </select></label>
   <div class="hint" data-de="Eigene Motive, eins pro Zeile, auf Englisch:" data-en="Your own subjects, one per line:"></div>
   <textarea id="subjects" rows="6" spellcheck="false"></textarea>
-  <label class="f"><span data-de="Neues Motiv etwa nach (Beats)" data-en="New subject after about (beats)"></span> <input type="range" id="change_beats" min="2" max="64" step="2"><span class="val" id="change_beats-v"></span></label>
+  <label class="f"><span data-de="Neues Motiv etwa nach (Beats)" data-en="New subject after about (beats)"></span> <input type="range" id="change_beats" min="2" max="64" step="1"><span class="val" id="change_beats-v"></span></label>
 
   <h3 data-de="Bilder" data-en="Pictures"></h3>
   <label class="f wide"><span>Look</span> <select id="style">
@@ -197,7 +198,8 @@
   <details class="sec" id="fx">
     <summary data-de="Effekte" data-en="Effects"></summary>
     <p class="hint" data-de="Wer hier etwas verstellt, wechselt auf „Eigene Mischung“." data-en="Changing anything here switches to “Own mix”."></p>
-    <label class="f"><span data-de="Drehen" data-en="Spin"></span> <input type="range" id="spin" min="-1.5" max="1.5" step="0.01"><span class="val" id="spin-v"></span></label>
+    <label class="f"><span data-de="Drehen auf den Beat" data-en="Spin on the beat"></span> <input type="range" id="spin" min="-1.5" max="1.5" step="0.01"><span class="val" id="spin-v"></span></label>
+    <label class="f"><span data-de="Aufrichten (Schwerkraft)" data-en="Upright pull (gravity)"></span> <input type="range" id="gravity" min="0" max="1" step="0.01"><span class="val" id="gravity-v"></span></label>
     <label class="f"><span data-de="Pendeln" data-en="Sway"></span> <input type="range" id="sway" min="0" max="1" step="0.01"><span class="val" id="sway-v"></span></label>
     <label class="f"><span data-de="Schweben" data-en="Drift"></span> <input type="range" id="drift" min="0" max="1" step="0.01"><span class="val" id="drift-v"></span></label>
     <label class="f"><span data-de="Verzerren" data-en="Warp"></span> <input type="range" id="warp" min="0" max="1.5" step="0.01"><span class="val" id="warp-v"></span></label>
@@ -279,8 +281,8 @@ const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', '
 // the defaults: speech first, then the own subjects at random (sounds only when switched on: in music they often
 // misfired); the look follows the music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
 // Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
-const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 8,
-  paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, demo: true, micOn: true, mic: '', sysOn: true,
+const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 5,
+  paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, gravity: 0.8, demo: true, micOn: true, mic: '', sysOn: true,
   sysdev: '', hud: false, lang: 'auto', preset: 'auto',
   // the own mix (preset "custom")
   spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.35,
@@ -291,7 +293,9 @@ try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch 
 S.paused = false
 // once for settings saved before sounds became opt-in: the old default "all" becomes "speech"; the rest is kept
 if ((S.v || 1) < 2 && S.order === 'all') S.order = 'speech'
-S.v = 2
+// and for those saved before the subjects changed more often: the old default 8 becomes 5
+if ((S.v || 1) < 3 && S.change_beats === 8) S.change_beats = 5
+S.v = 3
 function save () {
   try { localStorage.setItem(STORE, JSON.stringify(S)) } catch (e) { /* private window */ }
 }
@@ -300,7 +304,9 @@ const subjectList = () => S.subjects.split('\n').map((x) => x.trim()).filter(Boo
 function postSettings () {
   clearTimeout(postTimer)
   postTimer = setTimeout(() => {
-    const body = { ui: DE ? 'de' : 'en', subjects: subjectList(), system: started && S.sysOn, system_device: S.sysdev }
+    const body = { ui: DE ? 'de' : 'en', subjects: subjectList(), system_device: S.sysdev }
+    // the system audio only from a started page: a second page still on its start screen turned it off for the show
+    if (started) body.system = S.sysOn
     for (const k of SERVER_KEYS) body[k] = S[k]
     fetch('/settings', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
   }, 150)
@@ -369,7 +375,7 @@ function randomize () {
 }
 
 // ------------------------------------------------------------------ the panel's controls
-const SLIDERS = ['sens', 'speed', 'fps', 'change_beats', 'fade', 'size']
+const SLIDERS = ['sens', 'speed', 'fps', 'change_beats', 'fade', 'size', 'gravity']
 const SELECTS = ['order', 'style', 'cuts', 'bg', 'lang']
 const CHECKS = [['key', 'key'], ['hud-on', 'hud']]
 // the inputs; the demo beat has a box on the start screen and one in the panel
@@ -925,7 +931,7 @@ async function pull () {
 }
 
 // ------------------------------------------------------------------ the render loop
-let last = performance.now(), angle = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
+let last = performance.now(), angle = 0, spinVel = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
 function frame (now) {
   // nothing to draw behind the start screen
   if (!started) { last = now; requestAnimationFrame(frame); return }
@@ -935,8 +941,17 @@ function frame (now) {
   animStep(dt, beat, now)
   beatPulse = Math.max(beatPulse * Math.exp(-dt * 7), A.beat); A.beat = 0
   const ts = now / 1000
-  // motion: spin, sway back and forth, drift around the middle, a shake on the beat, a pulse with the bass
-  angle += dt * AN.spin * (0.2 + 0.8 * A.energy) * 0.7
+  // motion: spin, sway back and forth, drift around the middle, a shake on the beat, a pulse with the bass.
+  // Spin is a pendulum: each beat gives it a push (louder music, harder push, either way round), and gravity pulls the
+  // subject back upright; upside down is the unstable point, it never rests there (a steady spin left figures hanging
+  // upside down for long stretches).
+  if (beat && AN.spin) spinVel += (Math.random() < 0.5 ? -1 : 1) * Math.abs(AN.spin) * (2.5 + 4 * A.energy)
+  const pull = 6 + 40 * S.gravity
+  spinVel += -pull * Math.sin(angle) * dt
+  spinVel *= Math.exp(-dt * (1.2 + 2 * S.gravity))
+  angle += spinVel * dt
+  if (angle > Math.PI) angle -= 2 * Math.PI
+  else if (angle < -Math.PI) angle += 2 * Math.PI
   const sway = AN.sway * 0.7 * Math.sin(ts * 0.8) * (0.6 + 0.4 * A.energy)
   if (beat) { const a = Math.random() * 6.283; shakeX = Math.cos(a); shakeY = Math.sin(a); shake = 1 }
   shake *= Math.exp(-dt * 10)
@@ -1055,6 +1070,7 @@ async function pollStatus () {
     // the server was started again (maybe a new version): load the page again from it
     if (boot !== null && srv.boot !== boot) { location.reload(); return }
     boot = srv.boot
+    if (srv.version) $('version').textContent = srv.version
     showModels()
     const toast = $('toast')
     toast.hidden = !(started && (srv.state === 'waking up' || srv.state === 'parked'))

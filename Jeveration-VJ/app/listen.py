@@ -530,6 +530,30 @@ class Ears:
             k["partial_at"] = time.time()
         return text
 
+    def _read_song(self, model, k: dict):
+        """words sung in the system audio: Silero hears speech, not singing over a band (it opened for 4 % of the
+        checks), so Whisper reads the last 5 s every 2.5 s; parts Whisper itself takes for no speech are dropped, and
+        only known things that can be drawn count (strict, in _heard)"""
+        now = time.time()
+        if now - k["partial_at"] < 2.5:
+            return None
+        win, _ = self.music.since(self.music.pos - 5 * RATE)
+        if len(win) < 2 * RATE:
+            return None
+        peak = float(np.abs(win).max())
+        if peak < 0.004:
+            return None
+        k["partial_at"] = now
+        a16 = to16k(win) * min(0.5 / peak, 30.0)
+        t = time.perf_counter()
+        lang = self._language(model, a16)
+        segs, info = model.transcribe(a16, task="translate", language=lang, beam_size=1, vad_filter=False,
+                                      without_timestamps=True, condition_on_previous_text=False)
+        text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
+        k["read"] += 1
+        self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)
+        return text
+
     def _speech_loop(self) -> None:
         from faster_whisper.vad import VadOptions
 
@@ -553,7 +577,8 @@ class Ears:
                         continue
                     k["next"] = time.time() + every
                     model = self._whisper or self._load_whisper()
-                    text = self._read(model, vad, ring, k, partial_every)
+                    text = (self._read_song(model, k) if name == "music"
+                            else self._read(model, vad, ring, k, partial_every))
                     if text is not None:
                         self._heard(text, name)
                 except Exception as e:

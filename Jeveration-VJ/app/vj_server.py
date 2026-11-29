@@ -66,6 +66,7 @@ import numpy as np  # noqa: E402
 from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, THEMES, Ears  # noqa: E402
 
+VERSION = "1.0.0"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -125,7 +126,7 @@ DEFAULTS = {
     "speed": 0.2,             # morph progress per picture (1 = a new seed every picture)
     "fps": 5.0,               # pictures per second to aim for (the GPU limits it to about 5)
     "cuts": "random",         # jump to a new picture on a beat: off, random (about every third beat) or every
-    "change_beats": 8,        # a new subject after about so many beats (at random between half and one and a half)
+    "change_beats": 5,        # a new subject after about so many beats (at random between half and one and a half)
     "paused": False,
     "lang": "auto",           # spoken language for Whisper: auto (preferring the page's language) or de, en ...
     "ui": "en",               # the page's language, de or en
@@ -741,7 +742,8 @@ class Handler(BaseHTTPRequestHandler):
             if "page=1" in u.query:   # the page itself (other callers do not count as an open page)
                 ENGINE.last_page = time.time()
             with ENGINE.lock:
-                return self._json({"boot": BOOT, "download": DOWNLOADS.snapshot(), "settings": ENGINE.settings,
+                return self._json({"boot": BOOT, "version": VERSION, "download": DOWNLOADS.snapshot(),
+                                   "settings": ENGINE.settings,
                                    "features": ENGINE.features, **ENGINE.info,
                                    "frame": ENGINE.frame_id, "styles": list(STYLES),
                                    "ears": EARS.snapshot() if EARS else None})
