@@ -3,3 +3,10 @@ __pycache__/
 
 # Jeveration-Test build output (the setup exe goes to the GitHub release)
 Jeveration-Test/setup/build/
+
+# Jeveration-VJ: development environment, models and the Jeveration code (downloaded by the setup)
+Jeveration-VJ/.venv/
+Jeveration-VJ/models/
+Jeveration-VJ/code/
+Jeveration-VJ/app/__pycache__/
+Jeveration-VJ/Jeveration-VJ-dev.cmd

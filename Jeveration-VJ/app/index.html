@@ -1,0 +1,1074 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jeveration-VJ</title>
+<style>
+  :root { --bg: #07070b; --panel: rgba(14, 14, 22, .94); --line: #2a2a38; --fg: #dedee8; --dim: #8a8a9c; --acc: #8be0ff;
+    --warn: #ffb27a; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--fg);
+    font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body.idle { cursor: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  [hidden] { display: none !important; }
+  button { background: #1e1e2c; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px;
+    font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--acc); }
+  button.primary { background: #1d3442; border-color: #3a7a96; }
+  #start { position: fixed; inset: 0; z-index: 7; display: grid; place-items: center;
+    background: radial-gradient(ellipse at 50% 40%, #1b1630 0%, #07070b 70%); }
+  #start .box { width: min(460px, 90vw); text-align: center; }
+  #start h1 { font-size: 36px; letter-spacing: .04em; margin: 0 0 8px; font-weight: 600; }
+  #start p { color: var(--dim); margin: 6px 0; }
+  #start .choice { display: inline-flex; gap: 9px; align-items: center; margin: 26px 0 16px; font-size: 15px;
+    cursor: pointer; }
+  #start .choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--acc); }
+  #go { display: block; margin: 0 auto 12px; min-width: 220px; padding: 15px 30px; font-size: 19px; border-radius: 10px; }
+  #go:disabled { opacity: .5; cursor: progress; }
+  #loadstate { font-size: 12px; color: var(--dim); min-height: 18px; margin-bottom: 8px; }
+  #tip { position: fixed; z-index: 9; left: 344px; top: 14px; display: flex; gap: 10px; align-items: flex-start;
+    max-width: 290px; color: var(--acc); font-size: 13px; pointer-events: none; }
+  #tip svg { flex: none; margin-top: 1px; }
+  #panel { position: fixed; z-index: 8; left: 0; top: 0; bottom: 0; width: 330px; overflow-y: auto; box-sizing: border-box;
+    padding: 14px 16px 30px; background: var(--panel); border-right: 1px solid var(--line); backdrop-filter: blur(8px);
+    transform: translateX(-102%); transition: transform .22s ease; }
+  #panel.open { transform: none; }
+  #panel h2 { font-size: 15px; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  #panel h3, details.sec > summary { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim);
+    margin: 16px 0 6px; border-top: 1px solid var(--line); padding-top: 10px; font-weight: 600; }
+  details.sec > summary { cursor: pointer; list-style: none; }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::before { content: '▸ '; }
+  details.sec[open] > summary::before { content: '▾ '; }
+  details.sec > summary:hover { color: var(--fg); }
+  label.f { display: grid; grid-template-columns: 112px 1fr 40px; align-items: center; gap: 8px; margin: 5px 0; }
+  label.f.wide { grid-template-columns: 112px 1fr; }
+  label.c { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .row select { flex: 1; }
+  select, input[type=text], textarea { width: 100%; box-sizing: border-box; background: #12121b; color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; }
+  textarea { resize: vertical; min-height: 110px; line-height: 1.45; }
+  input[type=range] { width: 100%; accent-color: var(--acc); }
+  input[type=checkbox] { accent-color: var(--acc); }
+  .val { color: var(--dim); font-size: 11px; text-align: right; }
+  .hint { color: var(--dim); font-size: 11.5px; margin: 4px 0 6px; }
+  .src { display: grid; grid-template-columns: 112px 1fr; gap: 8px; align-items: center; margin: 8px 0 3px; }
+  .src label { display: flex; gap: 7px; align-items: center; }
+  .meter { height: 3px; background: #1a1a26; border-radius: 2px; overflow: hidden; margin: 0 0 4px 120px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .08s linear; }
+  .note { color: var(--warn); font-size: 11.5px; margin: 2px 0 4px 120px; }
+  #status { font-size: 11.5px; color: var(--dim); white-space: pre-line; }
+  #hud { position: fixed; z-index: 6; right: 12px; bottom: 10px; font: 11px/1.4 ui-monospace, Consolas, monospace;
+    color: rgba(255,255,255,.55); text-align: right; pointer-events: none; text-shadow: 0 0 4px #000; white-space: pre; }
+  #caption { position: fixed; z-index: 6; left: 0; right: 0; bottom: 8vh; text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .6s; text-shadow: 0 0 14px #000, 0 0 3px #000; }
+  #caption.on { opacity: 1; transition: opacity .12s; }
+  #caption small { display: block; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: rgba(255,255,255,.6); }
+  #caption span { font-size: 30px; font-weight: 600; }
+  #edge { position: fixed; z-index: 7; left: 0; top: 0; bottom: 0; width: 6px; }
+  #corner { position: fixed; z-index: 7; left: 10px; top: 10px; font-size: 12px; color: rgba(255,255,255,.45);
+    transition: opacity 1s; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="edge"></div>
+<div id="corner" hidden data-de="◀ Einstellungen am linken Rand" data-en="◀ Settings at the left edge"></div>
+<div id="caption"><small id="cap-kind"></small><span id="cap-text"></span></div>
+<div id="hud"></div>
+
+<div id="start">
+  <div class="box">
+    <h1>Jeveration-VJ</h1>
+    <p data-de="Live-Bilder zu Musik, Wörtern und Geräuschen: Was du sagst oder was gesungen wird, erscheint im Bild, die Musik treibt die Bewegung."
+       data-en="Live visuals for music, words and sounds: what you say or what is sung appears in the picture, the music drives the motion."></p>
+    <label class="choice"><input type="checkbox" id="demo-start"> <span data-de="Demo-Beat (hörbar)" data-en="Demo beat (audible)"></span></label>
+    <button class="primary" id="go" disabled data-de="Jeveration lädt …" data-en="Jeveration is loading …"></button>
+    <div id="loadstate"></div>
+    <p class="hint" data-de="Beim Start fragt der Browser nach dem Mikrofon. F oder Doppelklick: Vollbild, H: Statuszeile."
+       data-en="At the start the browser asks for the microphone. F or a double click: full screen, H: status line."></p>
+  </div>
+</div>
+
+<div id="tip">
+  <svg width="44" height="22" viewBox="0 0 44 22" aria-hidden="true"><path d="M42 11H3M12 2 3 11l9 9" fill="none"
+    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span data-de="Einstellungen. Nach dem Start erscheinen sie, wenn die Maus an den linken Rand fährt."
+        data-en="Settings. After the start they appear when the mouse moves to the left edge."></span>
+</div>
+
+<div id="panel" class="open">
+  <h2>Jeveration-VJ <button id="fs" data-de="Vollbild" data-en="Full screen"></button></h2>
+
+  <h3 data-de="Eingänge" data-en="Inputs"></h3>
+  <div class="src"><label><input type="checkbox" id="mic-on"> <span data-de="Mikrofon" data-en="Microphone"></span></label>
+    <select id="mic"></select></div>
+  <div class="meter"><i id="mic-level"></i></div>
+  <div class="note" id="mic-note" hidden></div>
+  <div class="src"><label><input type="checkbox" id="sys-on"> <span data-de="Systemaudio" data-en="System audio"></span></label>
+    <select id="sysdev"></select></div>
+  <div class="meter"><i id="sys-level"></i></div>
+  <div class="note" id="sys-note" hidden></div>
+  <label class="c"><input type="checkbox" id="demo"> <span data-de="Demo-Beat (hörbar)" data-en="Demo beat (audible)"></span></label>
+  <p class="hint" data-de="Alles läuft gleichzeitig: Das Mikrofon hört deine Wörter und Geräusche, Systemaudio ist die Musik vom PC (zum Beispiel YouTube, auch ihr Gesang), der Demo-Beat spielt dazu."
+     data-en="Everything runs at the same time: the microphone hears your words and sounds, system audio is the music on this PC (YouTube, for example, its singing too), the demo beat plays along."></p>
+  <label class="f"><span data-de="Empfindlichkeit" data-en="Sensitivity"></span> <input type="range" id="sens" min="0.3" max="3" step="0.05"><span class="val" id="sens-v"></span></label>
+
+  <h3 data-de="Motive" data-en="Subjects"></h3>
+  <p class="hint" data-de="Gesprochenes hat Vorrang (deine Wörter vor Gesang), dann Geräusche (Tiere vor anderen), jedes bleibt mindestens 1 s. Dazwischen kommen deine Motive in zufälliger Reihenfolge; ohne eigene wählt der Musikstil."
+     data-en="Speech comes first (your words before singing), then sounds (animals before others), each stays at least 1 s. In between your own subjects come at random; without any, the music style chooses."></p>
+  <label class="f wide"><span data-de="Vorrang" data-en="Priority"></span> <select id="order">
+    <option value="all" data-de="Gesprochenes, Geräusche, Motive" data-en="Speech, sounds, subjects"></option>
+    <option value="speech" data-de="Gesprochenes, Motive" data-en="Speech, subjects"></option>
+    <option value="none" data-de="Nur Motive (nicht zuhören)" data-en="Subjects only (no listening)"></option>
+  </select></label>
+  <label class="f wide"><span data-de="Gesprochene Sprache" data-en="Spoken language"></span> <select id="lang">
+    <option value="auto" data-de="Automatisch (erst Englisch, dann Deutsch)" data-en="Auto (English first, then German)"></option>
+    <option value="en" data-de="Englisch" data-en="English"></option>
+    <option value="de" data-de="Deutsch" data-en="German"></option>
+    <option value="fr" data-de="Französisch" data-en="French"></option>
+    <option value="es" data-de="Spanisch" data-en="Spanish"></option>
+    <option value="it" data-de="Italienisch" data-en="Italian"></option>
+    <option value="nl" data-de="Niederländisch" data-en="Dutch"></option>
+    <option value="pl" data-de="Polnisch" data-en="Polish"></option>
+    <option value="tr" data-de="Türkisch" data-en="Turkish"></option>
+    <option value="zh" data-de="Chinesisch" data-en="Chinese"></option>
+  </select></label>
+  <div class="hint" data-de="Eigene Motive, eins pro Zeile, auf Englisch:" data-en="Your own subjects, one per line:"></div>
+  <textarea id="subjects" rows="6" spellcheck="false"></textarea>
+  <label class="f"><span data-de="Neues Motiv etwa nach (Beats)" data-en="New subject after about (beats)"></span> <input type="range" id="change_beats" min="2" max="64" step="2"><span class="val" id="change_beats-v"></span></label>
+
+  <h3 data-de="Bilder" data-en="Pictures"></h3>
+  <label class="f wide"><span>Look</span> <select id="style">
+    <option value="auto" data-de="Automatisch: wechselnd, passend zum Musikstil" data-en="Auto: changing, to fit the music style"></option>
+    <option value="space" data-de="Weltraum" data-en="Space"></option>
+    <option value="diffuse" data-de="Diffus" data-en="Diffuse"></option>
+    <option value="neon">Neon</option>
+    <option value="liquid" data-de="Flüssiges Licht" data-en="Liquid light"></option>
+    <option value="fire" data-de="Feuer" data-en="Fire"></option>
+    <option value="holo" data-de="Holografisch" data-en="Holographic"></option>
+    <option value="crystal" data-de="Kristall" data-en="Crystal"></option>
+    <option value="cosmic" data-de="Kosmos" data-en="Cosmic"></option>
+    <option value="cyber">Cyberpunk</option>
+    <option value="chrome" data-de="Chrom" data-en="Chrome"></option>
+    <option value="gold">Gold</option>
+    <option value="ink" data-de="Tusche" data-en="Ink"></option>
+    <option value="photo" data-de="Foto" data-en="Photo"></option>
+    <option value="smoke" data-de="Rauch" data-en="Smoke"></option>
+    <option value="electric" data-de="Elektrisch" data-en="Electric"></option>
+    <option value="none" data-de="Wie geschrieben" data-en="As written"></option>
+  </select></label>
+  <label class="f"><span data-de="Morph-Tempo" data-en="Morph speed"></span> <input type="range" id="speed" min="0.02" max="0.6" step="0.01"><span class="val" id="speed-v"></span></label>
+  <label class="f"><span data-de="Bilder/s" data-en="Pictures/s"></span> <input type="range" id="fps" min="1" max="10" step="0.5"><span class="val" id="fps-v"></span></label>
+  <label class="f wide"><span data-de="Schnitt auf den Beat" data-en="Cut on the beat"></span> <select id="cuts">
+    <option value="off" data-de="Aus (nur morphen)" data-en="Off (morph only)"></option>
+    <option value="random" data-de="Zufällig (etwa jeder dritte Beat)" data-en="Random (about every third beat)"></option>
+    <option value="every" data-de="Jeder Beat" data-en="Every beat"></option>
+  </select></label>
+  <label class="f"><span data-de="Überblenden (ms)" data-en="Crossfade (ms)"></span> <input type="range" id="fade" min="0" max="800" step="10"><span class="val" id="fade-v"></span></label>
+  <div class="row"><button id="pause"></button></div>
+
+  <h3>Animation</h3>
+  <div class="row">
+    <select id="preset">
+      <option value="auto" data-de="Automatisch wechseln (alle 16 bis 32 Beats)" data-en="Auto switch (every 16 to 32 beats)"></option>
+    </select>
+    <button id="dice" data-de="🎲 Zufall" data-en="🎲 Random"></button>
+  </div>
+  <div class="hint" id="preset-now"></div>
+
+  <details class="sec" id="fx">
+    <summary data-de="Effekte" data-en="Effects"></summary>
+    <p class="hint" data-de="Wer hier etwas verstellt, wechselt auf „Eigene Mischung“." data-en="Changing anything here switches to “Own mix”."></p>
+    <label class="f"><span data-de="Drehen" data-en="Spin"></span> <input type="range" id="spin" min="-1.5" max="1.5" step="0.01"><span class="val" id="spin-v"></span></label>
+    <label class="f"><span data-de="Pendeln" data-en="Sway"></span> <input type="range" id="sway" min="0" max="1" step="0.01"><span class="val" id="sway-v"></span></label>
+    <label class="f"><span data-de="Schweben" data-en="Drift"></span> <input type="range" id="drift" min="0" max="1" step="0.01"><span class="val" id="drift-v"></span></label>
+    <label class="f"><span data-de="Verzerren" data-en="Warp"></span> <input type="range" id="warp" min="0" max="1.5" step="0.01"><span class="val" id="warp-v"></span></label>
+    <label class="f"><span data-de="Pulsieren (Bass)" data-en="Pulse (bass)"></span> <input type="range" id="pulse" min="0" max="1" step="0.01"><span class="val" id="pulse-v"></span></label>
+    <label class="f"><span data-de="Zoom auf den Beat" data-en="Zoom on beat"></span> <input type="range" id="zoom" min="0" max="1.5" step="0.01"><span class="val" id="zoom-v"></span></label>
+    <label class="f"><span data-de="Wackeln auf den Beat" data-en="Shake on beat"></span> <input type="range" id="shake" min="0" max="1" step="0.01"><span class="val" id="shake-v"></span></label>
+    <label class="f"><span data-de="Blitz auf den Beat" data-en="Flash on beat"></span> <input type="range" id="flash" min="0" max="1" step="0.01"><span class="val" id="flash-v"></span></label>
+    <label class="f"><span data-de="Invertieren (Beat)" data-en="Invert (beat)"></span> <input type="range" id="invert" min="0" max="1" step="0.01"><span class="val" id="invert-v"></span></label>
+    <label class="f"><span data-de="RGB-Versatz" data-en="RGB split"></span> <input type="range" id="split" min="0" max="1.5" step="0.01"><span class="val" id="split-v"></span></label>
+    <label class="f"><span>Glitch</span> <input type="range" id="glitch" min="0" max="1" step="0.01"><span class="val" id="glitch-v"></span></label>
+    <label class="f"><span data-de="Pixel (Beat)" data-en="Pixelate (beat)"></span> <input type="range" id="pixel" min="0" max="1" step="0.01"><span class="val" id="pixel-v"></span></label>
+    <label class="f"><span data-de="Farbwechsel" data-en="Colour cycle"></span> <input type="range" id="hue" min="0" max="1" step="0.01"><span class="val" id="hue-v"></span></label>
+    <label class="f"><span data-de="Spuren" data-en="Trails"></span> <input type="range" id="trails" min="0" max="0.97" step="0.01"><span class="val" id="trails-v"></span></label>
+    <label class="f"><span data-de="Tunnel (mit Spuren)" data-en="Tunnel (with trails)"></span> <input type="range" id="tunnel" min="0" max="1" step="0.01"><span class="val" id="tunnel-v"></span></label>
+    <label class="f wide"><span data-de="Kaleidoskop" data-en="Kaleidoscope"></span> <select id="kaleido">
+      <option value="0" data-de="Aus" data-en="Off"></option><option value="3">3</option><option value="4">4</option>
+      <option value="6">6</option><option value="8">8</option>
+    </select></label>
+    <label class="f wide"><span data-de="Spiegeln" data-en="Mirror"></span> <select id="mirror">
+      <option value="0" data-de="Aus" data-en="Off"></option>
+      <option value="1" data-de="Links und rechts" data-en="Left and right"></option>
+      <option value="2" data-de="Oben und unten" data-en="Top and bottom"></option>
+      <option value="3" data-de="Vierfach" data-en="Four ways"></option>
+    </select></label>
+  </details>
+
+  <details class="sec">
+    <summary data-de="Hintergrund" data-en="Background"></summary>
+    <label class="f wide"><span data-de="Hintergrund" data-en="Background"></span> <select id="bg">
+      <option value="0" data-de="Nebel und Sterne" data-en="Nebula and stars"></option>
+      <option value="1" data-de="Diffuses Leuchten" data-en="Diffuse glow"></option>
+      <option value="2" data-de="Polarlicht" data-en="Aurora"></option>
+      <option value="3" data-de="Schwarz" data-en="Black"></option>
+    </select></label>
+    <label class="c"><input type="checkbox" id="key"> <span data-de="Schwarz im Bild ausstanzen (Motiv schwebt)" data-en="Cut out the black of the picture (subject floats)"></span></label>
+    <label class="f"><span data-de="Größe" data-en="Size"></span> <input type="range" id="size" min="0.4" max="2" step="0.02"><span class="val" id="size-v"></span></label>
+  </details>
+
+  <details class="sec">
+    <summary>Status</summary>
+    <label class="c"><input type="checkbox" id="hud-on"> <span data-de="Statuszeile und erkannte Wörter zeigen" data-en="Show the status line and recognized words"></span></label>
+    <div id="status">–</div>
+  </details>
+
+  <div style="margin-top:18px; border-top: 1px solid var(--line); padding-top: 12px">
+    <button id="reset" data-de="Auf Standard zurücksetzen" data-en="Reset to defaults"></button>
+    <p class="hint" data-de="Alle Einstellungen zurück auf die Vorgabe; deine Motivliste bleibt." data-en="All settings back to the defaults; your list of subjects stays."></p>
+  </div>
+</div>
+
+<script>
+'use strict'
+// ------------------------------------------------------------------ language: German or English, as the system
+const DE = /^de\b/i.test(navigator.language || '')
+const t = (de, en) => (DE ? de : en)
+document.documentElement.lang = DE ? 'de' : 'en'
+for (const el of document.querySelectorAll('[data-de]')) el.textContent = DE ? el.dataset.de : el.dataset.en
+const $ = (id) => document.getElementById(id)
+
+// ------------------------------------------------------------------ animation sets (common VJ looks)
+// the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
+const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
+  'trails', 'tunnel', 'kaleido', 'mirror']
+// only the strongest sets, in which the object stays the star; kaleidoscope
+// and mirror turn objects into patterns, they are only in the effects, by hand
+const PRESETS = {
+  pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, split: 0.35, warp: 0.25, drift: 0.2 },
+  tunnel: { name: 'Tunnel', trails: 0.88, tunnel: 0.75, spin: 0.3, zoom: 0.5, warp: 0.2, pulse: 0.3 },
+  float: { name: t('Schweben', 'Float'), drift: 0.8, sway: 0.35, warp: 0.35, zoom: 0.25, trails: 0.3, hue: 0.1 },
+  strobe: { name: t('Stroboskop', 'Strobe'), flash: 1.0, invert: 0.35, zoom: 0.8, shake: 0.4, split: 0.4 },
+  glitch: { name: 'Glitch', glitch: 0.8, split: 1.0, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3 },
+  liquid: { name: t('Flüssig', 'Liquid'), warp: 0.8, trails: 0.55, hue: 0.3, sway: 0.4, drift: 0.35, pulse: 0.3 },
+}
+const AN = {}                       // the current values, gliding towards the chosen set
+let animTarget = {}, animSet = '', animBeats = 0, animNext = 24, animAt = 0
+
+// ------------------------------------------------------------------ settings
+const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', 'paused', 'lang', 'sens']
+// the defaults: speech first, then sounds, then the own subjects at random; the look follows the
+// music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
+// Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
+const DEF = { order: 'all', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 8,
+  paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, demo: true, micOn: true, mic: '', sysOn: true,
+  sysdev: '', hud: false, lang: 'auto', preset: 'auto',
+  // the own mix (preset "custom")
+  spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.35,
+  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0 }
+const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
+let S = { ...DEF }
+try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch (e) { /* defaults */ }
+S.paused = false
+function save () {
+  try { localStorage.setItem(STORE, JSON.stringify(S)) } catch (e) { /* private window */ }
+}
+let started = false, postTimer = 0
+const subjectList = () => S.subjects.split('\n').map((x) => x.trim()).filter(Boolean)
+function postSettings () {
+  clearTimeout(postTimer)
+  postTimer = setTimeout(() => {
+    const body = { ui: DE ? 'de' : 'en', subjects: subjectList(), system: started && S.sysOn, system_device: S.sysdev }
+    for (const k of SERVER_KEYS) body[k] = S[k]
+    fetch('/settings', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
+  }, 150)
+}
+
+// ------------------------------------------------------------------ choosing and gliding between animation sets
+function setValues (key) {
+  const p = key === 'custom' ? S : (PRESETS[key] || {})
+  const o = {}
+  for (const k of ANIM) o[k] = +(p[k] || 0)
+  return o
+}
+function showAnim (vals) {
+  for (const k of ANIM) {
+    const el = $(k)
+    el.value = String(vals[k])
+    const v = $(k + '-v')
+    if (v) v.textContent = fmt(k, vals[k])
+  }
+}
+function chooseSet (key) {
+  animSet = key
+  animTarget = setValues(key)
+  animAt = performance.now()
+  showAnim(animTarget)
+  const name = key === 'custom' ? t('Eigene Mischung', 'Own mix') : (PRESETS[key] ? PRESETS[key].name : key)
+  $('preset-now').textContent = S.preset === 'auto' ? t('Gerade: ', 'Now: ') + name : ''
+}
+function nextAutoSet () {
+  const keys = Object.keys(PRESETS).filter((k) => k !== animSet)
+  chooseSet(keys[Math.floor(Math.random() * keys.length)])
+  animBeats = 0
+  animNext = 16 + Math.floor(Math.random() * 17)
+}
+function applyPreset () {
+  if (S.preset === 'auto') nextAutoSet()
+  else chooseSet(S.preset)
+}
+function animStep (dt, beat, now) {
+  if (S.preset === 'auto') {
+    if (beat) animBeats++
+    // every 16 to 32 beats a new set; without beats after 20 s
+    if (animBeats >= animNext || now - animAt > 20000) nextAutoSet()
+  }
+  const k = Math.min(1, dt * 1.8)                    // glide over about half a second
+  for (const key of ANIM) {
+    const target = animTarget[key] || 0
+    if (key === 'kaleido' || key === 'mirror' || AN[key] === undefined) AN[key] = target
+    else AN[key] += (target - AN[key]) * k
+  }
+}
+function randomize () {
+  // a new mix at random: some effects stay off most of the time, so it does not turn into noise
+  const r = (a, b) => a + Math.random() * (b - a)
+  const some = (p, a, b) => (Math.random() < p ? r(a, b) : 0)
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
+  Object.assign(S, {
+    spin: some(0.5, -1, 1), sway: some(0.6, 0.1, 0.7), drift: some(0.6, 0.2, 0.9), warp: r(0, 1.2), pulse: some(0.6, 0.3, 1),
+    zoom: r(0.1, 1.1), shake: some(0.4, 0.2, 0.8), flash: some(0.6, 0.1, 0.8), invert: some(0.15, 0.2, 0.5),
+    split: some(0.6, 0.2, 1.2), glitch: some(0.25, 0.3, 0.9), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
+    trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0 })
+  S.preset = 'custom'
+  $('preset').value = 'custom'
+  save()
+  chooseSet('custom')
+}
+
+// ------------------------------------------------------------------ the panel's controls
+const SLIDERS = ['sens', 'speed', 'fps', 'change_beats', 'fade', 'size']
+const SELECTS = ['order', 'style', 'cuts', 'bg', 'lang']
+const CHECKS = [['key', 'key'], ['hud-on', 'hud']]
+// the inputs; the demo beat has a box on the start screen and one in the panel
+const INPUTS = [['demo-start', 'demo'], ['demo', 'demo'], ['mic-on', 'micOn'], ['sys-on', 'sysOn']]
+const fmt = (id, v) => (+v).toFixed(['fps', 'change_beats', 'fade', 'kaleido', 'mirror'].includes(id) ? 0 : 2)
+const pauseText = () => { $('pause').textContent = S.paused ? t('Weiter', 'Resume') : t('Pause', 'Pause') }
+function syncControls () {
+  for (const id of SLIDERS) { $(id).value = S[id]; $(id + '-v').textContent = fmt(id, S[id]) }
+  for (const id of SELECTS) $(id).value = String(S[id])
+  for (const [id, key] of [...CHECKS, ...INPUTS]) $(id).checked = !!S[key]
+  $('subjects').value = S.subjects
+  for (const [id, key] of [['mic', 'mic'], ['sysdev', 'sysdev']]) {
+    const sel = $(id)
+    sel.value = [...sel.options].some((o) => o.value === S[key]) ? S[key] : ''
+  }
+  $('preset').value = S.preset
+  pauseText()
+  applyPreset()
+}
+let resetArmed = 0
+function bind () {
+  // the set list: auto, the sets, the own mix
+  const sel = $('preset')
+  for (const [key, p] of Object.entries(PRESETS)) addOption(sel, key, p.name)
+  addOption(sel, 'custom', t('Eigene Mischung (Effekte unten)', 'Own mix (effects below)'))
+  for (const id of SLIDERS) {
+    $(id).addEventListener('input', () => {
+      S[id] = +$(id).value; $(id + '-v').textContent = fmt(id, S[id]); save()
+      if (SERVER_KEYS.includes(id)) postSettings()
+    })
+  }
+  for (const id of SELECTS) {
+    $(id).addEventListener('change', () => {
+      const v = $(id).value
+      S[id] = id === 'bg' ? +v : v; save()
+      if (SERVER_KEYS.includes(id)) postSettings()
+    })
+  }
+  for (const [id, key] of CHECKS) {
+    $(id).addEventListener('change', () => { S[key] = $(id).checked; save(); if (SERVER_KEYS.includes(key)) postSettings() })
+  }
+  for (const [id, key] of INPUTS) {
+    $(id).addEventListener('change', () => {
+      S[key] = $(id).checked
+      for (const [other, k2] of INPUTS) if (k2 === key) $(other).checked = S[key]
+      save()
+      if (started) applyInputs()
+    })
+  }
+  // an effect changed by hand: the own mix, starting from what is shown
+  for (const id of ANIM) {
+    $(id).addEventListener(id === 'kaleido' || id === 'mirror' ? 'change' : 'input', () => {
+      if (S.preset !== 'custom') {
+        for (const k of ANIM) S[k] = animTarget[k] || 0
+        S.preset = 'custom'
+        $('preset').value = 'custom'
+      }
+      S[id] = +$(id).value
+      const v = $(id + '-v')
+      if (v) v.textContent = fmt(id, S[id])
+      save()
+      chooseSet('custom')
+    })
+  }
+  sel.addEventListener('change', () => { S.preset = sel.value; save(); applyPreset() })
+  $('dice').addEventListener('click', randomize)
+  $('mic').addEventListener('change', () => { S.mic = $('mic').value; save(); if (started) applyInputs() })
+  $('sysdev').addEventListener('change', () => { S.sysdev = $('sysdev').value; save(); postSettings() })
+  const subj = $('subjects')
+  subj.placeholder = 'a glowing jellyfish\na neon dragon\na golden spaceship'
+  subj.addEventListener('input', () => { S.subjects = subj.value; save(); postSettings() })
+  $('pause').addEventListener('click', () => { S.paused = !S.paused; pauseText(); postSettings() })
+  $('fs').addEventListener('click', toggleFullscreen)
+  // back to the defaults, after a second click; the list of subjects is the user's content and stays
+  $('reset').addEventListener('click', () => {
+    const b = $('reset')
+    if (!resetArmed) {
+      b.textContent = t('Wirklich? Nochmal klicken', 'Sure? Click again')
+      resetArmed = setTimeout(() => { resetArmed = 0; b.textContent = t('Auf Standard zurücksetzen', 'Reset to defaults') }, 3000)
+      return
+    }
+    clearTimeout(resetArmed); resetArmed = 0
+    b.textContent = t('Auf Standard zurücksetzen', 'Reset to defaults')
+    S = { ...DEF, subjects: S.subjects }
+    save(); syncControls(); postSettings()
+    if (started) applyInputs()
+  })
+  syncControls()
+}
+
+// ------------------------------------------------------------------ panel, cursor, full screen
+const panel = $('panel')
+let panelTimer = 0, idleTimer = 0
+$('edge').addEventListener('mouseenter', () => { panel.classList.add('open'); clearTimeout(panelTimer) })
+panel.addEventListener('mouseenter', () => clearTimeout(panelTimer))
+panel.addEventListener('mouseleave', () => {
+  if (started) panelTimer = setTimeout(() => panel.classList.remove('open'), 700)
+})
+document.addEventListener('mousemove', (e) => {
+  document.body.classList.remove('idle')
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => { if (started && !panel.classList.contains('open')) document.body.classList.add('idle') }, 2500)
+  if (e.clientX <= 3 && e.clientY <= 3) panel.classList.add('open')
+})
+function toggleFullscreen () {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  else document.documentElement.requestFullscreen().catch(() => {})
+}
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return
+  if (e.key === 'f' || e.key === 'F') toggleFullscreen()
+  if (e.key === 'h' || e.key === 'H') { S.hud = !S.hud; $('hud-on').checked = S.hud; save() }
+})
+$('c').addEventListener('dblclick', toggleFullscreen)
+
+// ------------------------------------------------------------------ audio: microphone, system audio, demo beat
+// All three run at the same time. The microphone always goes to the server for words and sounds (voice). The music
+// for beats and levels is the demo beat and, without system audio, the microphone (music in the room); the server
+// records and analyses the system audio itself (it holds the demo beat as well), and the page merges both.
+let ac = null, an = null, bus = null, demoOut = null, demoTimer = 0, musicTap = null, live = null
+let fbins = null, prevMag = null
+let mic = { stream: null, src: null, dev: null, tap: null, meter: null, viaBus: false }
+const A = { energy: 0, bass: 0, mid: 0, treble: 0, bpm: 0, beat: 0, beatsPending: 0 }
+const P = { energy: 0, bass: 0, mid: 0, treble: 0 }          // the page's own analysis
+const sysA = { energy: 0, bass: 0, mid: 0, treble: 0, level: 0, beats: -1, at: 0, state: '' }
+const peak = { bass: 1e-4, mid: 1e-4, treble: 1e-4, all: 1e-4 }
+const fluxHist = [], ibis = []
+let pageBeatAt = 0, beatAt = 0
+
+function addOption (sel, value, text) {
+  const o = document.createElement('option')
+  o.value = value; o.textContent = text
+  sel.appendChild(o)
+}
+async function listDevices () {
+  const ms = $('mic'), ss = $('sysdev')
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId &&
+      d.deviceId !== 'default' && d.deviceId !== 'communications')
+    ms.innerHTML = ''
+    addOption(ms, '', t('Standard', 'Default'))
+    for (const d of devs) addOption(ms, d.deviceId, d.label || t('Mikrofon', 'Microphone'))
+    ms.value = devs.some((d) => d.deviceId === S.mic) ? S.mic : ''
+  } catch (e) { /* no devices */ }
+  try {
+    const r = await (await fetch('/devices', { cache: 'no-store' })).json()
+    ss.innerHTML = ''
+    for (const o of r.outputs || []) addOption(ss, o.default ? '' : o.name, o.name + (o.default ? t(' (Standard)', ' (default)') : ''))
+    if (!ss.options.length) addOption(ss, '', r.error ? t('nicht verfügbar', 'not available') : t('Standard', 'Default'))
+    ss.value = [...ss.options].some((o) => o.value === S.sysdev) ? S.sysdev : ''
+  } catch (e) { /* server busy */ }
+}
+
+// The sound goes to the server as 16-bit PCM: the microphone as voice, the demo beat (and the room) as music
+const TAP = 'class Tap extends AudioWorkletProcessor { process (inputs) { const ch = inputs[0] && inputs[0][0]; ' +
+  'if (ch) this.port.postMessage(ch.slice(0)); return true } } registerProcessor("jvj-tap", Tap)'
+let tapModule = null
+const taps = new Set()
+async function makeTap (kind) {
+  if (!tapModule) tapModule = ac.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: 'application/javascript' })))
+  await tapModule
+  const node = new AudioWorkletNode(ac, 'jvj-tap')
+  const tap = { node, kind, chunks: [], len: 0, mute: ac.createGain() }
+  node.port.onmessage = (e) => { tap.chunks.push(e.data); tap.len += e.data.length }
+  tap.mute.gain.value = 0
+  node.connect(tap.mute); tap.mute.connect(ac.destination)
+  taps.add(tap)
+  return tap
+}
+function dropTap (tap) {
+  try { tap.node.disconnect(); tap.mute.disconnect() } catch (e) { /* gone */ }
+  tap.node.port.onmessage = null
+  taps.delete(tap)
+}
+setInterval(() => {
+  for (const tap of taps) {
+    if (!tap.len) continue
+    const out = new Int16Array(tap.len)
+    let o = 0
+    for (const c of tap.chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); out[o++] = v < 0 ? v * 32768 : v * 32767 }
+    tap.chunks = []; tap.len = 0
+    fetch('/audio', { method: 'POST', headers: { 'X-Rate': String(ac.sampleRate), 'X-Kind': tap.kind }, body: out.buffer }).catch(() => {})
+  }
+}, 250)
+
+async function applyMic () {
+  const want = S.micOn ? (S.mic || 'default') : null
+  if (want === mic.dev && (mic.stream || !want)) return
+  stopMic()
+  if (!want) return
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: S.mic ? { exact: S.mic } : undefined,
+      // echo cancellation takes the page's own sound (the demo beat) out, so words stand out; noise suppression stays
+      // off, it would also take away a barking dog
+      echoCancellation: true, noiseSuppression: false, autoGainControl: true } })
+    mic.stream = stream
+    mic.dev = want
+    mic.src = ac.createMediaStreamSource(stream)
+    mic.tap = await makeTap('voice')
+    mic.src.connect(mic.tap.node)
+    mic.meter = ac.createAnalyser(); mic.meter.fftSize = 1024
+    mic.src.connect(mic.meter)
+    $('mic-note').hidden = true
+    listDevices()
+  } catch (e) {
+    $('mic-note').textContent = t('Mikrofon nicht verfügbar: ', 'Microphone not available: ') + e.message
+    $('mic-note').hidden = false
+  }
+}
+function stopMic () {
+  if (mic.stream) for (const tr of mic.stream.getTracks()) tr.stop()
+  if (mic.src) { try { mic.src.disconnect() } catch (e) { /* gone */ } }
+  if (mic.tap) dropTap(mic.tap)
+  mic = { stream: null, src: null, dev: null, tap: null, meter: null, viaBus: false }
+}
+
+function openLive () {
+  if (live) return
+  live = new EventSource('/live')
+  live.onmessage = (e) => {
+    const L = JSON.parse(e.data)
+    sysA.bass = L.bass || 0; sysA.mid = L.mid || 0; sysA.treble = L.treble || 0; sysA.energy = L.energy || 0
+    sysA.level = L.level || 0
+    if (sysA.beats >= 0 && L.beats > sysA.beats) beatEvent(performance.now())
+    sysA.beats = L.beats || 0
+    if (L.active) sysA.at = performance.now()
+    sysA.state = L.error ? t('Fehler: ', 'error: ') + L.error : (L.active ? L.device : t('startet …', 'starting …'))
+    $('sys-note').hidden = !L.error
+    if (L.error) $('sys-note').textContent = t('Systemaudio nicht verfügbar: ', 'System audio not available: ') + L.error
+  }
+}
+function closeLive () {
+  if (live) { live.close(); live = null }
+  sysA.beats = -1
+  sysA.energy = sysA.bass = sysA.mid = sysA.treble = sysA.level = 0
+  $('sys-note').hidden = true
+}
+
+async function applyInputs () {
+  if (!ac) ac = new AudioContext()
+  if (ac.state === 'suspended') await ac.resume()
+  if (!bus) {
+    bus = ac.createGain()
+    an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.35
+    fbins = new Float32Array(an.frequencyBinCount); prevMag = new Float32Array(an.frequencyBinCount)
+    bus.connect(an)
+  }
+  // the demo beat: audible, and part of the music
+  if (S.demo && !demoOut) {
+    demoOut = ac.createGain(); demoOut.gain.value = 0.35
+    demoOut.connect(ac.destination); demoOut.connect(bus)
+    startDemo(demoOut)
+  } else if (!S.demo && demoOut) {
+    clearInterval(demoTimer); demoOut.disconnect(); demoOut = null
+  }
+  await applyMic()
+  // With system audio the server hears the music (the demo beat included); the microphone then only gives words and
+  // sounds, since it would hear the speakers once more. Without it the microphone is also the music in the room.
+  const roomMusic = !S.sysOn
+  if (mic.src && mic.viaBus !== roomMusic) {
+    if (roomMusic) mic.src.connect(bus)
+    else { try { mic.src.disconnect(bus) } catch (e) { /* not connected */ } }
+    mic.viaBus = roomMusic
+  }
+  if (roomMusic && !musicTap) { musicTap = await makeTap('music'); bus.connect(musicTap.node) }
+  if (!roomMusic && musicTap) { dropTap(musicTap); musicTap = null }
+  if (S.sysOn) openLive(); else closeLive()
+  postSettings()
+}
+
+function startDemo (out) {
+  // A small four-on-the-floor loop at 124 BPM: kick, hi-hat on the off-beat, a bass line every bar
+  const beat = 60 / 124
+  let next = ac.currentTime + 0.1, n = 0
+  const noise = ac.createBuffer(1, ac.sampleRate * 0.2, ac.sampleRate)
+  const d = noise.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  const notes = [41.2, 41.2, 49, 36.7]
+  demoTimer = setInterval(() => {
+    while (next < ac.currentTime + 0.25) {
+      const tt = next
+      const o = ac.createOscillator(), g = ac.createGain()
+      o.frequency.setValueAtTime(140, tt); o.frequency.exponentialRampToValueAtTime(42, tt + 0.12)
+      g.gain.setValueAtTime(1, tt); g.gain.exponentialRampToValueAtTime(0.001, tt + 0.32)
+      o.connect(g); g.connect(out); o.start(tt); o.stop(tt + 0.35)
+      const h = ac.createBufferSource(), hf = ac.createBiquadFilter(), hg = ac.createGain()
+      h.buffer = noise; hf.type = 'highpass'; hf.frequency.value = 7000
+      hg.gain.setValueAtTime(0.25, tt + beat / 2); hg.gain.exponentialRampToValueAtTime(0.001, tt + beat / 2 + 0.05)
+      h.connect(hf); hf.connect(hg); hg.connect(out); h.start(tt + beat / 2); h.stop(tt + beat / 2 + 0.06)
+      if (n % 2 === 0) {
+        const b = ac.createOscillator(), bf = ac.createBiquadFilter(), bg = ac.createGain()
+        b.type = 'sawtooth'; b.frequency.value = notes[(n / 2 | 0) % 4] * 2
+        bf.type = 'lowpass'; bf.frequency.setValueAtTime(300 + 600 * ((n / 8 | 0) % 2), tt)
+        bg.gain.setValueAtTime(0.0001, tt); bg.gain.exponentialRampToValueAtTime(0.35, tt + 0.02)
+        bg.gain.exponentialRampToValueAtTime(0.001, tt + beat * 1.8)
+        b.connect(bf); bf.connect(bg); bg.connect(out); b.start(tt); b.stop(tt + beat * 2)
+      }
+      next += beat; n++
+    }
+  }, 50)
+}
+
+function band (lo, hi) {
+  let s = 0
+  for (let i = lo; i <= hi; i++) s += fbins[i]
+  return s / (hi - lo + 1)
+}
+function beatEvent (now) {
+  // the page and the server often hear the same beat (the demo beat is also in the system audio): count it once
+  if (now - beatAt < 150) return
+  if (beatAt) {
+    const ibi = now - beatAt
+    if (ibi > 300 && ibi < 1100) { ibis.push(ibi); if (ibis.length > 12) ibis.shift() }
+    const sorted = [...ibis].sort((x, y) => x - y)
+    if (sorted.length >= 4) A.bpm = Math.round(60000 / sorted[sorted.length >> 1])
+  }
+  beatAt = now
+  A.beat = 1
+  A.beatsPending++
+}
+function analyse (now) {
+  if (an) {
+    an.getFloatFrequencyData(fbins)
+    const binHz = ac.sampleRate / an.fftSize
+    const n = fbins.length
+    let flux = 0
+    for (let i = 0; i < n; i++) {
+      const m = Math.pow(10, fbins[i] / 20)
+      if (i * binHz < 400) flux += Math.max(0, m - prevMag[i])
+      prevMag[i] = m
+      fbins[i] = m
+    }
+    const b = band(1, Math.round(150 / binHz)), mi = band(Math.round(150 / binHz) + 1, Math.round(2000 / binHz)),
+      tr = band(Math.round(2000 / binHz) + 1, Math.min(n - 1, Math.round(14000 / binHz)))
+    const all = (b + mi + tr) / 3
+    // automatic gain: each band against its own slowly falling peak
+    for (const [k, v] of [['bass', b], ['mid', mi], ['treble', tr], ['all', all]]) peak[k] = Math.max(v, peak[k] * 0.9993, 1e-5)
+    const sens = S.sens
+    const lv = (v, p) => Math.min(1, Math.pow(v / p, 0.8) * sens)
+    P.bass = P.bass * 0.6 + lv(b, peak.bass) * 0.4
+    P.mid = P.mid * 0.7 + lv(mi, peak.mid) * 0.3
+    P.treble = P.treble * 0.7 + lv(tr, peak.treble) * 0.3
+    const loud = Math.min(1, all * 400 * sens)           // absolute level: silence stays calm
+    P.energy = P.energy * 0.95 + Math.min(1, lv(all, peak.all) * 0.6 + loud * 0.4) * 0.05
+    fluxHist.push(flux)
+    if (fluxHist.length > 50) fluxHist.shift()
+    const mean = fluxHist.reduce((x, y) => x + y, 0) / fluxHist.length
+    const sd = Math.sqrt(fluxHist.reduce((x, y) => x + (y - mean) * (y - mean), 0) / fluxHist.length)
+    if (flux > mean + 1.4 * sd && flux > 0.002 / sens && now - pageBeatAt > 280 && loud > 0.02) {
+      pageBeatAt = now
+      beatEvent(now)
+    }
+  }
+  const sys = live && now - sysA.at < 500
+  A.energy = Math.max(P.energy, sys ? sysA.energy : 0)
+  A.bass = Math.max(P.bass, sys ? sysA.bass : 0)
+  A.mid = Math.max(P.mid, sys ? sysA.mid : 0)
+  A.treble = Math.max(P.treble, sys ? sysA.treble : 0)
+}
+setInterval(() => {
+  if (!started) return
+  const body = { energy: A.energy, bass: A.bass, mid: A.mid, treble: A.treble, bpm: A.bpm, beats: A.beatsPending }
+  A.beatsPending = 0
+  fetch('/features', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
+}, 100)
+
+// ------------------------------------------------------------------ WebGL2 renderer
+const canvas = $('c')
+const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false })
+const VS = `#version 300 es
+in vec2 p; out vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`
+const FS_SCENE = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D uA, uB, uPrev;
+uniform vec2 uRes, uOffset;
+uniform float uTime, uMix, uBass, uMid, uTreble, uEnergy, uBeat, uHue;
+uniform float uWarp, uAngle, uZoom, uKaleido, uSplit, uFlash, uKey, uTrail, uScale, uHas;
+uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel;
+uniform int uBg;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n(p); p *= 2.03; a *= 0.5; } return s; }
+vec3 pal(float t) { return 0.5 + 0.5 * cos(6.28318 * (vec3(0.0, 0.33, 0.67) + t)); }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+// turn the hue: rotate the colour around the grey axis
+vec3 hueRot(vec3 c, float a) { vec3 k = vec3(0.57735); float ca = cos(a);
+  return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca); }
+vec3 background(vec2 p) {
+  if (uBg == 3) return vec3(0.0);
+  if (uBg == 1) {
+    vec3 c = vec3(0.0);
+    for (int i = 0; i < 6; i++) { float fi = float(i);
+      vec2 q = 0.55 * vec2(sin(uTime * 0.07 * (1.0 + fi * 0.13) + fi * 1.7), cos(uTime * 0.05 * (1.0 + fi * 0.11) + fi * 2.3));
+      float d = length(p - q); c += pal(fi * 0.17 + uHue + 0.5) * 0.10 / (d * d * 5.0 + 0.18) * (0.45 + 0.55 * uMid); }
+    return c * 0.32;
+  }
+  if (uBg == 2) {
+    float a = 0.0;
+    for (int i = 0; i < 3; i++) { float fi = float(i);
+      a += smoothstep(0.13, 0.0, abs(p.y + 0.12 - 0.12 * fi - 0.14 * sin(p.x * 2.1 + uTime * 0.3 + fi * 1.4) - 0.05 * fbm(p * 3.0 + uTime * 0.1))) * (0.5 + 0.8 * uTreble); }
+    return pal(0.45 + p.x * 0.2 + uHue) * a * 0.38;
+  }
+  float tm = uTime * 0.025;
+  vec2 q = p * 1.5 + vec2(tm, -tm * 0.7);
+  float f = fbm(q + fbm(q * 1.7 + tm));
+  vec3 c = pal(0.62 + 0.25 * f + uTreble * 0.12 + uHue) * pow(f, 2.4) * (0.28 + 0.5 * uBass);
+  vec2 g = p * 95.0; vec2 id = floor(g);
+  float star = step(0.986, h(id)) * (0.5 + 0.5 * sin(uTime * 2.5 + h(id + 3.1) * 40.0));
+  c += star * smoothstep(0.4, 0.0, length(fract(g) - 0.5)) * 0.8;
+  return c;
+}
+vec3 tex2(vec2 uv) { return mix(texture(uA, uv).rgb, texture(uB, uv).rgb, uMix); }
+vec4 subject(vec2 p) {
+  if (uHas < 0.5) return vec4(0.0);
+  vec2 q = p - uOffset;
+  if (uMirror > 2.5) q = abs(q); else if (uMirror > 1.5) q.y = abs(q.y); else if (uMirror > 0.5) q.x = abs(q.x);
+  if (uKaleido > 0.5) { float seg = 6.28318 / uKaleido, a = atan(q.y, q.x), r = length(q);
+    a = mod(a, seg); a = abs(a - seg * 0.5); q = r * vec2(cos(a), sin(a)); }
+  q = rot(uAngle) * q;
+  q /= uZoom;
+  float w = uWarp * (0.015 + 0.07 * uBass);
+  q += w * vec2(fbm(q * 3.0 + uTime * 0.35) - 0.5, fbm(q * 3.0 + 7.3 - uTime * 0.3) - 0.5);
+  vec2 uv = q / uScale + 0.5;
+  uv.y = 1.0 - uv.y;
+  if (uGlitch > 0.0) {   // slices jump sideways, more on the beat
+    float sl = floor(uv.y * 26.0), r = h(vec2(sl, floor(uTime * 8.0)));
+    uv.x += step(0.75, r) * (r - 0.875) * uGlitch * (0.15 + 0.85 * uBeat) * 0.6;
+  }
+  if (uPixel > 0.0) { float cells = mix(512.0, 36.0, uPixel * (0.3 + 0.7 * uBeat)); uv = (floor(uv * cells) + 0.5) / cells; }
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  vec3 c = tex2(uv);
+  if (uSplit > 0.0) { float d = uSplit * 0.008 * (0.25 + uBeat + uTreble * 0.5);
+    c.r = tex2(uv + vec2(d, 0.0)).r; c.b = tex2(uv - vec2(d, 0.0)).b; }
+  if (uHueShift > 0.0) c = clamp(hueRot(c, uHueShift * (uTime * 0.5 + uBeat * 1.2)), 0.0, 1.0);
+  vec2 e = smoothstep(0.0, 0.07, uv) * smoothstep(0.0, 0.07, 1.0 - uv);
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  float a = uKey > 0.5 ? smoothstep(0.035, 0.2, lum) : 1.0;
+  return vec4(c, a * e.x * e.y);
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec3 col = background(p);
+  vec4 s = subject(p);
+  col = mix(col, s.rgb, s.a);
+  // the last frame, a little smaller and turned: trails, and with uTunnel a flight into the picture
+  if (uTrail > 0.0) { vec2 c0 = v - 0.5; c0 = rot(0.004 + 0.03 * uTunnel) * c0 * (0.985 - 0.06 * uTunnel);
+    col = max(col, texture(uPrev, c0 + 0.5).rgb * uTrail); }
+  col += uFlash * uBeat * 0.55 * (0.6 + 0.4 * pal(uHue + 0.1));
+  if (uInvert > 0.0) col = mix(col, vec3(1.0) - col, step(0.55, uBeat) * uInvert);
+  col *= 1.0 - 0.32 * dot(p, p);
+  o = vec4(col, 1.0);
+}`
+const FS_BLIT = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D uT; void main(){ o = texture(uT, v); }`
+
+function program (fs) {
+  const p = gl.createProgram()
+  for (const [type, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(type)
+    gl.shaderSource(sh, s); gl.compileShader(sh)
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh))
+    gl.attachShader(p, sh)
+  }
+  gl.bindAttribLocation(p, 0, 'p')
+  gl.linkProgram(p)
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
+  return p
+}
+const scene = program(FS_SCENE), blit = program(FS_BLIT)
+const quad = gl.createBuffer()
+gl.bindBuffer(gl.ARRAY_BUFFER, quad)
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+gl.enableVertexAttribArray(0)
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+const U = {}
+for (const name of ['uA', 'uB', 'uPrev', 'uRes', 'uOffset', 'uTime', 'uMix', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uBeat',
+  'uHue', 'uWarp', 'uAngle', 'uZoom', 'uKaleido', 'uSplit', 'uFlash', 'uKey', 'uTrail', 'uScale', 'uHas', 'uBg', 'uMirror',
+  'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel']) U[name] = gl.getUniformLocation(scene, name)
+const uBlit = gl.getUniformLocation(blit, 'uT')
+
+function texture (w, h, data) {
+  const tx = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, tx)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data || null)
+  return tx
+}
+let imgA = texture(1, 1), imgB = texture(1, 1), hasImage = 0, mixStart = 0
+let targets = []
+function resize () {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr)
+  if (canvas.width === w && canvas.height === h && targets.length) return
+  canvas.width = w; canvas.height = h
+  for (const tg of targets) { gl.deleteFramebuffer(tg.fb); gl.deleteTexture(tg.tex) }
+  targets = [0, 1].map(() => {
+    const tex = texture(w, h), fb = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+    return { tex, fb }
+  })
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+}
+addEventListener('resize', resize)
+resize()
+
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+function newFrame (buf, size) {
+  const rgb = new Uint8Array(buf)
+  const tmp = imgA; imgA = imgB; imgB = tmp
+  gl.bindTexture(gl.TEXTURE_2D, imgB)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, size, size, 0, gl.RGB, gl.UNSIGNED_BYTE, rgb)
+  if (!hasImage) { gl.bindTexture(gl.TEXTURE_2D, imgA); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, size, size, 0, gl.RGB, gl.UNSIGNED_BYTE, rgb) }
+  hasImage = 1
+  mixStart = performance.now()
+}
+
+// ------------------------------------------------------------------ pictures from the server
+const stat = { frames: [], ms: null, prompt: '', source: '', shown: '' }
+async function pull () {
+  let after = 0
+  for (;;) {
+    try {
+      const r = await fetch('/frame?after=' + after, { cache: 'no-store' })
+      if (r.status === 200) {
+        after = +r.headers.get('X-Frame')
+        stat.ms = r.headers.get('X-Ms')
+        stat.prompt = decodeURIComponent(r.headers.get('X-Prompt') || '')
+        stat.source = r.headers.get('X-Source') || ''
+        stat.shown = decodeURIComponent(r.headers.get('X-Shown') || '')
+        newFrame(await r.arrayBuffer(), +r.headers.get('X-Size') || 512)
+        const tn = performance.now()
+        stat.frames.push(tn)
+        while (stat.frames.length && tn - stat.frames[0] > 3000) stat.frames.shift()
+      } else if (r.status !== 204) {
+        await new Promise((res) => setTimeout(res, 800))
+      }
+    } catch (e) {
+      await new Promise((res) => setTimeout(res, 1000))
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the render loop
+let last = performance.now(), angle = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
+function frame (now) {
+  // nothing to draw behind the start screen
+  if (!started) { last = now; requestAnimationFrame(frame); return }
+  const dt = Math.min(0.1, (now - last) / 1000); last = now
+  analyse(now)
+  const beat = A.beat > 0
+  animStep(dt, beat, now)
+  beatPulse = Math.max(beatPulse * Math.exp(-dt * 7), A.beat); A.beat = 0
+  const ts = now / 1000
+  // motion: spin, sway back and forth, drift around the middle, a shake on the beat, a pulse with the bass
+  angle += dt * AN.spin * (0.2 + 0.8 * A.energy) * 0.7
+  const sway = AN.sway * 0.7 * Math.sin(ts * 0.8) * (0.6 + 0.4 * A.energy)
+  if (beat) { const a = Math.random() * 6.283; shakeX = Math.cos(a); shakeY = Math.sin(a); shake = 1 }
+  shake *= Math.exp(-dt * 10)
+  const offX = AN.drift * 0.2 * Math.sin(ts * 0.31) + AN.shake * 0.05 * shake * shakeX
+  const offY = AN.drift * 0.14 * Math.cos(ts * 0.23) + AN.shake * 0.05 * shake * shakeY
+  hue += dt * (0.008 + 0.03 * A.treble)
+  const zoom = 1 + AN.zoom * 0.16 * beatPulse + 0.03 * A.bass + AN.pulse * 0.25 * A.bass
+  const fade = Math.max(1, S.fade)
+  const mix = Math.min(1, (now - mixStart) / fade)
+  const tg = targets[cur], prev = targets[1 - cur]
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tg.fb)
+  gl.viewport(0, 0, canvas.width, canvas.height)
+  gl.useProgram(scene)
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, imgA); gl.uniform1i(U.uA, 0)
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, imgB); gl.uniform1i(U.uB, 1)
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, prev.tex); gl.uniform1i(U.uPrev, 2)
+  gl.uniform2f(U.uRes, canvas.width, canvas.height)
+  gl.uniform2f(U.uOffset, offX, offY)
+  gl.uniform1f(U.uTime, ts); gl.uniform1f(U.uMix, mix)
+  gl.uniform1f(U.uBass, A.bass); gl.uniform1f(U.uMid, A.mid); gl.uniform1f(U.uTreble, A.treble)
+  gl.uniform1f(U.uEnergy, A.energy); gl.uniform1f(U.uBeat, beatPulse); gl.uniform1f(U.uHue, hue)
+  gl.uniform1f(U.uWarp, AN.warp); gl.uniform1f(U.uAngle, angle + sway); gl.uniform1f(U.uZoom, zoom)
+  gl.uniform1f(U.uKaleido, AN.kaleido); gl.uniform1f(U.uSplit, AN.split); gl.uniform1f(U.uFlash, AN.flash)
+  gl.uniform1f(U.uKey, S.key ? 1 : 0); gl.uniform1f(U.uTrail, AN.trails); gl.uniform1f(U.uScale, S.size)
+  gl.uniform1f(U.uHas, hasImage); gl.uniform1i(U.uBg, +S.bg)
+  gl.uniform1f(U.uMirror, AN.mirror); gl.uniform1f(U.uGlitch, AN.glitch); gl.uniform1f(U.uPixel, AN.pixel)
+  gl.uniform1f(U.uInvert, AN.invert); gl.uniform1f(U.uHueShift, AN.hue); gl.uniform1f(U.uTunnel, AN.tunnel)
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.useProgram(blit)
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.tex); gl.uniform1i(uBlit, 0)
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  cur = 1 - cur
+  hudUpdate(now)
+  requestAnimationFrame(frame)
+}
+
+
+// ------------------------------------------------------------------ status, level meters, caption
+let srv = {}, hudAt = 0, renderFrames = 0, renderFps = 0, rfAt = performance.now()
+const STATES = {
+  starting: t('startet', 'starting'), 'loading listeners': t('lädt Whisper und CLAP', 'loading Whisper and CLAP'),
+  loading: t('lädt Jeveration', 'loading Jeveration'), 'warming up': t('wärmt auf', 'warming up'),
+  ready: t('bereit', 'ready'), running: t('läuft', 'running'), 'waiting for a viewer': t('wartet auf die Seite', 'waiting for the page'),
+  paused: t('pausiert', 'paused'), error: t('Fehler', 'error') }
+const SOURCES = { speech: t('Wort', 'word'), lyric: t('Gesang', 'singing'), sound: t('Geräusch', 'sound'),
+  music: t('Musik', 'music'),
+  mine: t('eigenes Motiv', 'own subject'), fixed: t('eigenes Motiv', 'own subject') }
+const EAR_STATES = { listening: t('hört zu', 'listening'), loading: t('lädt', 'loading'), off: t('aus', 'off') }
+const meterBuf = new Float32Array(1024)
+const pct = (rms) => Math.max(0, Math.min(100, (20 * Math.log10(rms + 1e-9) + 60) / 60 * 100))
+function meters () {
+  if (!panel.classList.contains('open')) return
+  let r = 0
+  if (mic.meter) {
+    mic.meter.getFloatTimeDomainData(meterBuf)
+    let s = 0
+    for (let i = 0; i < meterBuf.length; i++) s += meterBuf[i] * meterBuf[i]
+    r = Math.sqrt(s / meterBuf.length)
+  }
+  $('mic-level').style.width = pct(r) + '%'
+  $('sys-level').style.width = pct(live && performance.now() - sysA.at < 500 ? sysA.level : 0) + '%'
+}
+let capKey = '', capUntil = 0
+function caption (now) {
+  // a recognized word or sound is written large for a moment, so one sees what was heard
+  const src = stat.source
+  if ((src === 'speech' || src === 'lyric' || src === 'sound') && stat.shown) {
+    if (src + stat.shown !== capKey) {
+      capKey = src + stat.shown; capUntil = now + 2500
+      $('cap-kind').textContent = SOURCES[src]; $('cap-text').textContent = stat.shown
+    }
+  } else capKey = ''
+  $('caption').classList.toggle('on', S.hud && now < capUntil)
+}
+function hudUpdate (now) {
+  renderFrames++
+  if (now - rfAt > 1000) { renderFps = renderFrames * 1000 / (now - rfAt); renderFrames = 0; rfAt = now }
+  meters()
+  caption(now)
+  if (now - hudAt < 250) return
+  hudAt = now
+  const pics = stat.frames.length > 1 ? (stat.frames.length - 1) * 1000 / (stat.frames[stat.frames.length - 1] - stat.frames[0]) : 0
+  const num = (x, d) => (DE ? x.toFixed(d).replace('.', ',') : x.toFixed(d))
+  const lines = [
+    `${renderFps.toFixed(0)} fps · ${num(pics, 1)} ${t('Bilder/s', 'pictures/s')} · ${stat.ms || '–'} ms ${t('je Bild', 'per picture')}`,
+    `Beat ${A.bpm ? A.bpm + ' bpm' : '–'} · ${t('Energie', 'energy')} ${(A.energy * 100).toFixed(0)} % · Bass ${(A.bass * 100).toFixed(0)} %`,
+    (SOURCES[stat.source] ? SOURCES[stat.source] + ': ' : '') + (stat.prompt ? stat.prompt.split(',')[0] : '')]
+  const e = srv.ears
+  if (e && S.order !== 'none') {
+    lines.push(`${t('gehört', 'heard')}: ${e.heard ? '"' + e.heard.slice(0, 40) + '"' : '–'}` +
+      (live ? ` · ${t('Gesang', 'singing')}: ${e.sung ? '"' + e.sung.slice(0, 40) + '"' : '–'}` : '') + ` · ${t('Geräusch', 'sound')}: ` +
+      `${e.sound_label ? e.sound_label + ' ' + Math.round(e.sound_p * 100) + ' %' : '–'} · ${t('Stil', 'style')}: ${e.music || '–'}`)
+  }
+  $('hud').textContent = S.hud ? lines.join('\n') : ''
+  const ear = (v) => EAR_STATES[v] || String(v || '–').replace(/^error/, t('Fehler', 'error'))
+  const parts = [`${STATES[srv.state] || srv.state || '–'}${srv.error ? ': ' + srv.error : ''}`, ...lines]
+  if (e) {
+    parts.push(`${t('Wörter', 'words')}: ${ear(e.speech)}${e.speech_ms ? ' (' + e.speech_ms + ' ms' + (e.lang ? ', ' + e.lang : '') + ')' : ''}` +
+      ` · ${t('Geräusche', 'sounds')}: ${ear(e.sounds)}${e.clap_ms ? ' (' + e.clap_ms + ' ms)' : ''}`)
+  }
+  if (live) parts.push(`${t('Systemaudio', 'System audio')}: ${sysA.state || '–'}`)
+  if (srv.load_s) {
+    parts.push(`${t('geladen in', 'loaded in')} ${num(srv.load_s, 1)} s · ${t('Worttabelle auf der Karte', 'word table on the card')}: ` +
+      (srv.table_on_gpu ? t('ja', 'yes') : t('nein (langsamer, spart 1,2 GB)', 'no (slower, saves 1.2 GB)')))
+  }
+  $('status').textContent = parts.join('\n')
+}
+const loadT0 = performance.now()
+let boot = null
+async function pollStatus () {
+  try {
+    srv = await (await fetch('/status?page=1', { cache: 'no-store' })).json()
+    // the server was started again (maybe a new version): load the page again from it
+    if (boot !== null && srv.boot !== boot) { location.reload(); return }
+    boot = srv.boot
+    if (!started) {
+      const ready = ['ready', 'running', 'waiting for a viewer', 'paused'].includes(srv.state)
+      const go = $('go'), ls = $('loadstate')
+      go.disabled = !ready
+      go.textContent = ready || srv.state === 'error' ? t('Start', 'Start') : t('Jeveration lädt …', 'Jeveration is loading …')
+      ls.textContent = srv.state === 'error' ? t('Fehler: ', 'Error: ') + srv.error
+        : ready ? '' : `${STATES[srv.state] || srv.state} (${Math.round((performance.now() - loadT0) / 1000)} s)`
+    }
+  } catch (e) {
+    if (!started) {
+      $('go').disabled = true
+      $('loadstate').textContent = t('Keine Verbindung zum Jeveration-VJ-Server.', 'No connection to the Jeveration-VJ server.')
+    }
+  }
+  setTimeout(pollStatus, 1000)
+}
+
+// ------------------------------------------------------------------ start
+async function go () {
+  if ($('go').disabled || started) return
+  started = true
+  $('go').disabled = true
+  if (S.micOn) $('loadstate').textContent = t('Der Browser fragt nach dem Mikrofon …', 'The browser asks for the microphone …')
+  try { await applyInputs() } catch (e) { console.error(e) }
+  $('start').hidden = true
+  $('tip').hidden = true
+  panel.classList.remove('open')
+  const corner = $('corner')
+  corner.hidden = false
+  setTimeout(() => { corner.style.opacity = 0 }, 6000)
+  pull()
+}
+$('go').addEventListener('click', go)
+bind()
+listDevices()
+postSettings()
+pollStatus()
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

@@ -1,0 +1,614 @@
+"""Listening for Jeveration-VJ: words and sounds from the microphone, the music style from the music.
+
+Two inputs, each kept as the last 30 s at 48 kHz (the rate CLAP expects; Whisper gets 16 kHz):
+- voice: the microphone. It always listens, also while the demo beat or music from the PC plays: spoken words become
+  the subject (faster-whisper small, translated into English for the prompt), and so do sounds such as a barking dog
+  (CLAP).
+- music: what plays (the sound of this PC, recorded by capture.py, or the page's demo beat and microphone): its style
+  (techno, jazz, ambient ...) chooses subjects and look (CLAP).
+
+Both models run on the graphics card when there is one: on an 8-core CPU Whisper small took 6-8 s for a sentence and
+CLAP 0.5-1.1 s per check, too slow for live. Whisper only runs when the voice activity detector (Silero, on the CPU, a
+few milliseconds) hears speech, and then on that one utterance: silence and music cost no graphics time, and a word
+does not come back with the next one. CLAP runs in fp16 without its text tower once the labels are encoded.
+"""
+from __future__ import annotations
+
+import difflib
+import re
+import threading
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+
+from german import GERMAN
+
+RATE = 48000
+KEEP_S = 30
+VAD_RATE = 16000
+
+# a sound label (what CLAP hears) -> the subject to draw
+SOUNDS = {
+    "a dog barking": "a dog", "a cat meowing": "a cat", "a bird singing": "a bird", "a rooster crowing": "a rooster",
+    "a cow mooing": "a cow", "a horse neighing": "a horse", "a duck quacking": "a duck", "a lion roaring": "a lion",
+    "a frog croaking": "a frog", "bees buzzing": "a bee", "a car horn honking": "a car",
+    "a police siren": "a police car with flashing lights", "a train passing": "a steam train",
+    "an airplane flying over": "an airplane", "a helicopter": "a helicopter", "a motorcycle engine": "a motorcycle",
+    "thunder": "a lightning storm", "rain falling": "rain clouds", "ocean waves": "an ocean wave",
+    "wind blowing": "swirling wind", "fire crackling": "a campfire", "knocking on a door": "a wooden door",
+    "hands clapping": "clapping hands", "a baby crying": "a baby", "people laughing": "a laughing face",
+    "a bell ringing": "a golden bell", "a telephone ringing": "an old telephone", "glass breaking": "shattering glass",
+    "an explosion": "an explosion", "fireworks": "fireworks", "a clock ticking": "a clock", "footsteps": "footprints",
+    "a whistle": "a whistle", "a cough": "a smoke cloud",
+}
+# animals rank above other noises: like a spoken word they may follow each other quickly; any other noise only counts
+# when nobody has spoken or made an animal sound for a while
+ANIMALS = {"a dog barking", "a cat meowing", "a bird singing", "a rooster crowing", "a cow mooing", "a horse neighing",
+           "a duck quacking", "a lion roaring", "a frog croaking", "bees buzzing"}
+# what is not an event: talking, singing, music, silence, noise (a synthetic voice counted as "a duck quacking" while only
+# four of these existed, so speech gets several labels)
+QUIET = ["people talking", "a man speaking", "a woman speaking", "a computer voice speaking", "someone singing",
+         "music playing", "drums playing", "a drum machine beat", "electronic music", "silence", "background noise",
+         "a microphone hum"]
+# Music families from plain labels: CLAP knows "house music" well, but not long descriptions (with "electronic dance
+# music with a steady four on the floor beat" house music came out as "pop"). The probabilities of a family's labels are
+# added up.
+FAMILIES = {
+    "electronic": ["techno music", "house music", "electronic dance music", "trance music", "drum and bass music",
+                   "dubstep music"],
+    "rock": ["rock music", "punk rock music"], "metal": ["heavy metal music"], "pop": ["pop music"],
+    "hiphop": ["hip hop music", "rap music"], "jazz": ["jazz music", "funk music", "soul music", "blues music"],
+    "classical": ["classical music", "orchestral music"], "ambient": ["ambient music", "chill out music"],
+    "piano": ["piano music"], "world": ["reggae music", "latin music", "folk music", "country music"],
+    "game": ["video game music", "chiptune music"],
+}
+GENRES = {label: fam for fam, labels in FAMILIES.items() for label in labels}
+# per music family: subjects and the looks that fit (about 15 to 20 each: with 4 to 6, rock and electro repeated
+# themselves too much)
+THEMES = {
+    "electronic": (["a pulsing neon ring", "a glowing wireframe tunnel", "a spinning neon cube", "laser beams in a grid",
+                    "a glowing disco ball", "an explosion of colorful light", "a neon pyramid", "a chrome robot head",
+                    "a holographic dolphin", "a neon jellyfish", "glowing equalizer bars of light",
+                    "a crystal sphere with lightning inside", "a neon palm tree", "a glowing DJ turntable",
+                    "a cyber dragon made of circuits", "a floating eye with neon rings", "a geometric neon flower",
+                    "a glowing sound wave", "an astronaut with a neon visor", "a neon tiger"], ["neon", "cyber", "holo", "electric", "chrome"]),
+    "rock": (["a burning guitar", "lightning bolts", "a flaming skull", "an electric storm", "a roaring lion",
+              "a motorcycle in flames", "a stone giant", "a screaming eagle", "a burning drum kit",
+              "a wolf howling at the moon", "an erupting volcano", "a black raven", "a thunderbird", "a broken chain",
+              "a crashing wave", "a rock tower struck by lightning", "a fire-breathing dragon", "a skull with wings",
+              "a burning rose", "a wild horse in a storm"], ["fire", "electric", "smoke", "photo", "chrome"]),
+    "metal": (["a dragon of fire", "a flaming skull", "a burning sword", "a demon mask", "a knight in black armor",
+               "a spiked iron crown", "a raven with burning eyes", "a skeleton warrior", "a hammer striking sparks",
+               "a black castle in a storm", "a horned helmet", "a serpent of fire", "a burning anvil",
+               "a war axe in flames", "a wolf skull"], ["fire", "electric", "smoke", "gold"]),
+    "pop": (["a glowing heart", "colorful bubbles", "a neon star", "a glowing butterfly", "a pink flamingo",
+             "a rainbow lollipop", "a heart-shaped balloon", "a sparkling crown", "a cute kitten", "a glitter shoe",
+             "a colorful parrot", "a dancing girl silhouette", "a bouquet of roses", "a candy heart",
+             "a glowing microphone", "a smiling sun", "a unicorn", "fireworks"], ["diffuse", "holo", "crystal", "liquid", "ink"]),
+    "hiphop": (["a golden crown", "a glowing boombox", "graffiti made of light", "a gold chain",
+                "a basketball on fire", "a lowrider car", "a spray paint can", "a golden microphone",
+                "a city skyline at night", "golden sneakers", "a lion with a crown", "a vinyl record", "a diamond",
+                "stacks of golden coins"], ["gold", "chrome", "neon", "photo"]),
+    "jazz": (["a golden saxophone", "swirls of golden smoke", "a glowing trumpet", "a double bass",
+              "a piano in the rain", "a cocktail glass", "a vintage microphone", "a black cat", "a red velvet curtain",
+              "a fedora hat", "a moonlit city street", "a spinning vinyl record", "a glowing cello"], ["liquid", "smoke", "gold", "ink"]),
+    "classical": (["flowing silk ribbons of light", "a glowing violin", "a crystal chandelier", "a grand piano",
+                   "a ballerina", "a marble statue", "a golden harp", "a swan on a lake", "a baroque palace",
+                   "a cello", "a rose under a glass dome", "a butterfly of light", "a golden pocket watch"], ["liquid", "crystal", "gold", "diffuse"]),
+    "ambient": (["a drifting nebula", "a glowing translucent jellyfish", "a floating crystal", "a spiral galaxy",
+                 "a glowing moon", "a floating island", "a whale swimming through stars", "a glowing lotus flower",
+                 "a ringed planet", "a waterfall of light", "a glowing tree", "a drifting feather", "an aurora",
+                 "a glowing deer", "a crystal cave", "a lighthouse in the fog"], ["space", "cosmic", "diffuse", "crystal"]),
+    "piano": (["glowing piano keys", "falling drops of light", "a moonlit feather", "a glowing grand piano",
+               "a paper boat", "a candle flame", "rain on a window", "a pocket watch", "a white rose", "a snowflake",
+               "a glowing music box", "a sleeping cat", "a dandelion seed", "a lantern on a lake"], ["diffuse", "crystal", "ink", "smoke"]),
+    "world": (["a glowing palm tree", "a colorful parrot", "a dancing flame", "a glowing flower",
+               "a sunset over the ocean", "a toucan", "a wooden drum", "a sea turtle", "a hibiscus flower",
+               "an elephant", "a tiger", "a hot air balloon", "a pineapple", "a lion", "a colorful mask"], ["diffuse", "ink", "fire", "liquid"]),
+    "game": (["a glowing pixel art spaceship", "a neon arcade joystick", "a retro pixel dragon", "glowing 8-bit stars",
+              "a pixel art heart", "a retro game controller", "a pixel mushroom", "a pixel art knight",
+              "a pixel alien", "a pixel coin", "a pixel ghost", "a retro rocket", "a pixel cat", "a pixel sword",
+              "a pixel castle"], ["neon", "cyber", "electric", "holo"]),
+}
+# a colour and a material at random on top, so the same subject comes back in another form
+COLORS = ["neon pink", "electric blue", "golden", "emerald green", "violet", "crimson", "silver", "turquoise", "amber",
+          "ice blue", "rainbow colored", "white hot", "deep purple", "lime green"]
+MATERIALS = ["made of glass", "made of liquid metal", "made of light", "made of smoke", "made of crystal",
+             "made of fire", "made of neon tubes", "made of ice", "made of gold", "made of water", "made of stars",
+             "made of circuits", "made of paper", "made of lava"]
+# Whisper writes these into silence or noise
+HALLUCINATED = {"thank you", "thanks", "thank you very much", "thanks for watching", "thank you for watching",
+                "subscribe", "you", "bye", "goodbye", "see you", "okay", "music", "applause", "silence", "hmm", "uh",
+                "um", "ah", "oh"}
+SUBTITLES = re.compile(r"subtitle|amara|copyright|www\.|\.com|transcri|translated by|untertitel|zdf|swr\b")
+# animal sounds and other noises said as words: Whisper writes "Woof!" or keeps "Wuff wuff" (German, untranslated)
+ONOMATOPOEIA = {
+    **dict.fromkeys(["woof", "woofwoof", "wuf", "wuff", "wau", "wauwau", "waff", "bark", "barking", "arf", "ruff",
+                     "yap"], "dog"),
+    **dict.fromkeys(["meow", "miaow", "miau", "mau", "miao", "purr", "schnurr"], "cat"),
+    **dict.fromkeys(["quack", "quak"], "duck"), **dict.fromkeys(["moo", "muh"], "cow"),
+    **dict.fromkeys(["oink", "grunz"], "pig"), **dict.fromkeys(["baa", "bah", "maeh"], "sheep"),
+    **dict.fromkeys(["tweet", "chirp", "cheep", "piep", "tschilp"], "bird"), "kikeriki": "rooster",
+    **dict.fromkeys(["neigh", "wieher"], "horse"), **dict.fromkeys(["roar", "grr", "grrr", "raar"], "lion"),
+    "ribbit": "frog", **dict.fromkeys(["buzz", "bzz", "bzzz", "summ"], "bee"), **dict.fromkeys(["hoot", "uhu"], "owl"),
+    **dict.fromkeys(["awoo", "auuu", "howl"], "wolf"), **dict.fromkeys(["hiss", "zisch"], "snake"),
+    "kuckuck": "cuckoo", "cuckoo": "cuckoo", **dict.fromkeys(["honk", "tuut"], "car"),
+    **dict.fromkeys(["boom", "bumm", "bang", "peng", "kaboom", "wumms"], "explosion"),
+    **dict.fromkeys(["choo", "tschu"], "steam train"), **dict.fromkeys(["ding", "dong", "bim", "bam"], "bell"),
+}
+STOP = set("""a an the and or but if then so to of in on at by for with from into onto over under up down out off
+again more most some any all each every no not only own same than too very just also is are was were be been being
+am do does did doing have has had having i me my we our you your he him his she her it its they them their this that
+these those what which who whom whose when where why how here there now yes yeah okay ok oh hey hello hi please thank
+thanks well like can could will would shall should may might must let get got go going come came see look say said
+one two three lot thing things something anything nothing everything really maybe quite much many little bit says tell
+tells told make makes made goes went give gives gave take takes took want wants know knows knew think thinks mean means
+need needs wanna gonna gotta feel feels felt believe remember forget try tried keep kept leave call called turn put
+show find found hold held live lived stay stop start wait talk ask bring work everybody somebody nobody anybody
+everyone someone anyone ever never always forever still yet though through about around away back inside outside
+without within because cause till until while today tomorrow yesterday bad good best better great nice fine sweet
+right wrong true real sure last first next other another enough way kind sort part side ooh whoa uh mm la na da
+ah ha hmm huh alright tonight's""".split())
+ADJECTIVES = set("""red blue green yellow orange purple violet pink black white golden gold silver grey gray brown big
+small giant tiny huge little old young new happy sad angry dark bright shiny crystal wooden metal frozen magic""".split())
+
+# What can be drawn. A sung or spoken line only becomes a subject through these (or a short call of one or two words):
+# "You know there's something I'm trying to do" gave "there's and i'm", and Jeveration drew letters from it.
+DRAWABLE = set("""
+dog cat bird fish horse cow pig sheep goat chicken rooster duck goose swan owl eagle hawk falcon parrot penguin flamingo
+peacock crow raven dove pigeon hummingbird bat butterfly moth bee wasp ant spider beetle ladybug dragonfly snail worm
+frog toad turtle tortoise snake lizard crocodile alligator dinosaur dragon whale dolphin shark octopus squid jellyfish
+crab lobster shrimp seahorse starfish seal walrus otter beaver squirrel rabbit bunny hare mouse rat hamster hedgehog fox
+wolf bear panda koala kangaroo monkey gorilla ape chimpanzee lion tiger leopard cheetah jaguar panther elephant giraffe
+zebra hippo rhino camel llama deer reindeer moose elk buffalo bison unicorn phoenix griffin pegasus mermaid kitten puppy
+calf lamb pony cuckoo
+tree forest jungle flower rose tulip sunflower lily daisy orchid lotus leaf leaves grass mushroom cactus palm bamboo
+vine seed garden mountain hill valley volcano canyon cliff cave desert island beach ocean sea lake river waterfall wave
+stream pond rock stone crystal diamond gem gold silver pearl sand shell ice snow snowflake glacier iceberg fire flame
+smoke lava cloud rain raindrop storm thunder lightning rainbow wind tornado hurricane fog mist sky sun moon star planet
+earth galaxy nebula comet meteor asteroid universe sunrise sunset aurora
+car truck bus train tram bicycle bike motorcycle scooter boat ship sailboat yacht submarine canoe airplane plane jet
+helicopter rocket spaceship ufo balloon tank tractor taxi ambulance firetruck sled skateboard
+house castle palace tower lighthouse bridge church temple pyramid city town village street road skyscraper building
+cabin tent barn windmill fountain door window gate wall stairs tunnel
+ball book candle lamp lantern bulb clock watch phone telephone computer robot camera television radio guitar piano drum
+violin trumpet saxophone flute harp microphone headphones speaker bell crown necklace key lock sword shield bow arrow
+axe hammer knife spoon fork cup mug glass bottle teapot kettle chair table bed sofa umbrella hat cap shoe boot dress
+shirt jacket coat glasses mirror flag map globe compass anchor wheel gear chain rope ladder box gift present toy doll
+teddy kite mask feather coin treasure paper letter envelope pencil brush paint scissors bag backpack basket bucket vase
+apple banana orange lemon cherry strawberry grape pineapple watermelon peach pear mango coconut carrot tomato potato
+corn pumpkin bread cake cookie pizza burger sandwich egg cheese chocolate candy icecream honey coffee tea milk wine
+beer soup donut pie cupcake lollipop popcorn
+man woman boy girl child baby king queen prince princess knight wizard witch pirate ninja samurai soldier astronaut
+doctor clown dancer singer angel ghost skeleton skull zombie vampire monster alien giant fairy elf dwarf heart eye hand
+face head mouth lips brain explosion fireworks portal orb
+""".split())
+# abstract words from songs and speech -> something to draw
+PICTURES = {
+    "love": "heart", "time": "clock", "night": "starry night sky", "tonight": "starry night sky", "dream": "dreamy clouds",
+    "life": "tree of life", "world": "planet earth", "money": "golden coins", "soul": "glowing spirit",
+    "heaven": "golden clouds", "hell": "flames", "party": "confetti", "music": "musical notes", "song": "musical notes",
+    "melody": "musical notes", "kiss": "red lips", "tears": "teardrop", "smile": "smiling face",
+    "freedom": "flying bird", "peace": "white dove", "hope": "rising sun", "light": "rays of light",
+    "darkness": "dark shadows", "summer": "sunny beach", "winter": "snowy forest", "spring": "blossoms",
+    "autumn": "autumn leaves", "christmas": "christmas tree", "birthday": "birthday cake", "war": "battlefield",
+    "power": "lightning", "energy": "lightning", "magic": "magic sparkles", "dance": "dancer", "home": "cozy house",
+    "heartbeat": "heart", "sunshine": "sun", "moonlight": "moon", "starlight": "stars", "midnight": "starry night sky",
+    "rhythm": "drum", "beat": "drum", "bass": "speaker", "space": "galaxy",
+}
+
+
+def _drawable(w: str) -> str:
+    """the thing to draw for a word, or "" (plurals count: 'rockets', 'stars', 'butterflies'); English first, then a
+    German word Whisper kept untranslated ('hund')"""
+    if w in PICTURES:
+        return PICTURES[w]
+    if w in DRAWABLE:
+        return w
+    for cut, add in (("ies", "y"), ("ves", "f"), ("es", ""), ("s", "")):
+        if w.endswith(cut) and len(w) > len(cut) + 2:
+            base = w[: -len(cut)] + add
+            if base in PICTURES:
+                return PICTURES[base]
+            if base in DRAWABLE:
+                return w
+    return GERMAN.get(w, "")
+
+
+VOCAB = sorted(DRAWABLE | set(PICTURES) | set(GERMAN))
+
+
+def clean_text(text: str) -> str:
+    """lower case, umlauts as ae/oe/ue/ss, only letters and apostrophes"""
+    t = text.lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        t = t.replace(a, b)
+    return " ".join(re.sub(r"[^a-z' ]", " ", t).split())
+
+
+def subject_from(text: str, strict: bool = False) -> str:
+    """'look there is a big red rocket flying over the town' -> 'big red rocket and town': up to three things that can
+    be drawn, colour and size words stay with the thing after them; 'woof' is a dog, 'love' a heart. Words that are not
+    known as things only count in a short call of one or two words ('toaster'): from a long sung line they are mostly
+    no thing at all; a misheard one is looked up by similarity ('rackete' is a rocket). strict: only known things (for
+    words sung in the music, where Whisper mishears a lot)."""
+    words = [ONOMATOPOEIA.get(w, w) for w in re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower())]
+    content = [w for w in words if w not in STOP and "'" not in w]
+    things, unknown, pending = [], [], []
+    prev_noun = False                # two things in a row are one: fire truck, teddy bear, palm tree
+    for w in words:
+        if "'" in w:                 # there's, i'm, don't
+            pending, prev_noun = [], False
+            continue
+        if w in ADJECTIVES:
+            pending.append(w)
+            prev_noun = False
+            continue
+        noun = _drawable(w)
+        if noun and prev_noun and not pending and w not in PICTURES and things and not things[-1].endswith(noun):
+            things[-1] = f"{things[-1]} {noun}"
+        elif noun:
+            thing = " ".join(pending + [noun])
+            if thing not in things:
+                things.append(thing)
+        elif w not in STOP and len(w) > 2 and not (len(w) > 5 and w.endswith(("ing", "ed", "ly"))):
+            unknown.append(" ".join(pending + [w]))
+        prev_noun = bool(noun) and w not in PICTURES
+        pending = []
+    if not things and not strict and len(content) <= 2 and unknown:
+        near = [difflib.get_close_matches(w, VOCAB, n=1, cutoff=0.8) for w in content]
+        found = [_drawable(m[0]) for m in near if m]
+        # a short call: a misheard known word, else the words as said ('vacuum cleaner' stays one thing)
+        things = [found[-1]] if found else [" ".join(unknown)]
+    things = things[-3:]
+    if not things:
+        return ""
+    if len(things) == 1:
+        return things[0]
+    return ", ".join(things[:-1]) + " and " + things[-1]
+
+
+def to16k(x: np.ndarray) -> np.ndarray:
+    """48 kHz -> 16 kHz: the mean of three samples is enough of a low-pass for speech"""
+    n = len(x) // 3 * 3
+    return x[:n].reshape(-1, 3).mean(1).astype(np.float32)
+
+
+class Ring:
+    """the last KEEP_S seconds of one input at 48 kHz"""
+
+    def __init__(self):
+        self.buf = np.zeros(RATE * KEEP_S, np.float32)
+        self.pos = 0            # samples written in total
+        self.level = 0.0        # RMS of the last piece
+        self.at = 0.0           # when the last piece came
+        self.lock = threading.Lock()
+
+    def push(self, x: np.ndarray) -> None:
+        with self.lock:
+            if len(x) >= len(self.buf):
+                x = x[-len(self.buf):]
+            n = len(x)
+            i = self.pos % len(self.buf)
+            first = min(n, len(self.buf) - i)
+            self.buf[i:i + first] = x[:first]
+            self.buf[: n - first] = x[first:]
+            self.pos += n
+            self.level = float(np.sqrt(np.mean(x * x))) if n else 0.0
+            self.at = time.time()
+
+    def since(self, pos: int, max_s: float = KEEP_S) -> tuple[np.ndarray, int]:
+        """the samples written after position pos (at most max_s seconds) and the position the first of them has"""
+        with self.lock:
+            n = max(0, min(self.pos - pos, int(max_s * RATE), len(self.buf)))
+            end = self.pos % len(self.buf)
+            if n <= end:
+                a = self.buf[end - n:end].copy()
+            else:
+                a = np.concatenate([self.buf[len(self.buf) - (n - end):], self.buf[:end]])
+            return a, self.pos - n
+
+    def last(self, seconds: float) -> np.ndarray:
+        return self.since(0, seconds)[0]
+
+
+class Ears:
+    def __init__(self, models: Path, device: str = "cpu"):
+        self.models = models
+        self.device = device         # "cuda" or "cpu"
+        self.lang = None             # spoken language for Whisper (None: detect, English first, then German)
+        self.prefer = "en"           # kept for callers; the order below decides
+        self.voice, self.music = Ring(), Ring()
+        self.lock = threading.Lock()
+        self.state = {"speech": "off", "sounds": "off", "heard": "", "lang": "", "word": "", "word_at": 0.0,
+                      "sound": "", "sound_label": "", "sound_p": 0.0, "sound_at": 0.0, "music": "", "music_p": 0.0,
+                      "sound_rank": 1, "speech_ms": None, "clap_ms": None, "speech_at": 0.0, "sung": "",
+                      "lyric": "", "lyric_at": 0.0, "raw": {"voice": "", "music": ""}, "counts": {}}
+        self.voice_at = 0.0          # the voice activity detector last heard speech (no noise events while talking)
+        self.beat_at = 0.0           # the last beat of the music (set by the engine): no noise events while it plays
+        self.wanted = {"voice": False, "sounds": True, "music": False, "lyrics": False}
+        self._genre_p = None         # smoothed probabilities of the music families
+        self._whisper = None
+        self._clap = None
+        self._whisper_lock, self._clap_lock = threading.Lock(), threading.Lock()
+        threading.Thread(target=self._speech_loop, daemon=True, name="whisper").start()
+        threading.Thread(target=self._clap_loop, daemon=True, name="clap").start()
+
+    # ---- input
+    def push(self, pcm: bytes, rate: int, kind: str = "voice") -> None:
+        """16-bit PCM from the page; kind: voice (microphone), music or both"""
+        x = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32) / 32768.0
+        self.push_float(x, rate, kind)
+
+    def push_float(self, x: np.ndarray, rate: int, kind: str = "voice") -> None:
+        if not len(x):
+            return
+        if rate != RATE and 8000 <= rate <= 192000:
+            n = int(round(len(x) * RATE / rate))
+            x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+        if kind in ("voice", "both"):
+            self.voice.push(x)
+        if kind in ("music", "both"):
+            self.music.push(x)
+
+    def want(self, voice: bool, music: bool, sounds: bool = True, lyrics: bool = False) -> None:
+        """voice: words from the microphone; sounds: noises from it; music: the music style; lyrics: words sung in the
+        system audio"""
+        self.wanted.update(voice=voice, music=music, sounds=sounds, lyrics=lyrics)
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            d = dict(self.state)
+            d["raw"] = dict(d["raw"])
+            d["counts"] = {k: {x: v[x] for x in ("vad", "hits", "read")} for k, v in d["counts"].items()}
+        now = time.time()
+        d["voice_level"] = round(self.voice.level, 4) if now - self.voice.at < 1.0 else 0.0
+        d["music_level"] = round(self.music.level, 4) if now - self.music.at < 1.0 else 0.0
+        return d
+
+    def _set(self, **kw) -> None:
+        with self.lock:
+            self.state.update(kw)
+
+    # ---- loading
+    def preload(self) -> None:
+        """Whisper and CLAP right away: their graphics memory has to be in place before Jeveration decides where its
+        word table goes, and the first word should not wait for CUDA to set up its kernels"""
+        self._load_whisper()
+        self._load_clap()
+
+    def _load_whisper(self):
+        with self._whisper_lock:
+            if self._whisper is None:
+                self._set(speech="loading")
+                from faster_whisper import WhisperModel
+                from faster_whisper.vad import get_speech_timestamps
+                gpu = self.device == "cuda"
+                model = WhisperModel(str(self.models / "whisper-small"), device="cuda" if gpu else "cpu",
+                                     compute_type="float16" if gpu else "int8", cpu_threads=4)
+                noise = (np.random.default_rng(0).standard_normal(VAD_RATE) * 0.01).astype(np.float32)
+                get_speech_timestamps(noise)
+                list(model.transcribe(noise, task="translate", language="en", beam_size=1, vad_filter=False,
+                                      without_timestamps=True)[0])
+                self._whisper = model
+                self._set(speech="listening")
+            return self._whisper
+
+    def _load_clap(self) -> dict:
+        with self._clap_lock:
+            if self._clap is None:
+                self._set(sounds="loading")
+                import torch
+                from transformers import ClapModel, ClapProcessor
+
+                path = str(self.models / "clap")
+                dev = torch.device(self.device)
+                dtype = torch.float16 if self.device == "cuda" else torch.float32
+                model = ClapModel.from_pretrained(path, dtype=dtype).eval().to(dev)
+                proc = ClapProcessor.from_pretrained(path)
+                c = {"torch": torch, "model": model, "proc": proc, "dev": dev, "dtype": dtype,
+                     "scale": float(model.logit_scale_a.exp()) if hasattr(model, "logit_scale_a") else 100.0}
+                with torch.inference_mode():
+                    def texts(labels):
+                        inp = proc(text=[f"This is a sound of {x}." for x in labels], return_tensors="pt",
+                                   padding=True).to(dev)
+                        return _unit(torch, model.get_text_features(**inp)).float()
+                    c["sound_emb"] = texts(list(SOUNDS) + QUIET)
+                    c["genre_emb"] = texts(list(GENRES))
+                    # only the audio side is needed from now on
+                    model.text_model, model.text_projection = None, None
+                    if self.device == "cuda":
+                        torch.cuda.empty_cache()
+                    self._audio_emb(c, np.zeros(RATE, np.float32))
+                self._clap = c
+                self._set(sounds="listening")
+            return self._clap
+
+    @staticmethod
+    def _audio_emb(c: dict, a: np.ndarray):
+        inp = c["proc"](audio=[a], sampling_rate=RATE, return_tensors="pt").to(c["dev"])
+        if "input_features" in inp:
+            inp["input_features"] = inp["input_features"].to(c["dtype"])
+        return _unit(c["torch"], c["model"].get_audio_features(**inp)).float()
+
+    # ---- words
+    def _language(self, model, clip: np.ndarray):
+        """English first, then German, then the others: a word or two is often taken for some
+        other language, so another one only counts when Whisper is sure of it"""
+        if self.lang:
+            return self.lang
+        try:
+            lang, p, probs = model.detect_language(clip)
+        except Exception:
+            return None
+        if lang in ("en", "de"):
+            return lang
+        probs = dict(probs)
+        if p >= 0.8 and probs.get("en", 0.0) < 0.1 and probs.get("de", 0.0) < 0.1:
+            return lang
+        return "en" if probs.get("en", 0.0) >= 0.5 * probs.get("de", 0.0) else "de"
+
+    def _heard(self, text: str, source: str = "voice") -> None:
+        """a transcription: from the microphone (voice) a spoken word, from the music a sung one"""
+        clean = clean_text(text)
+        with self.lock:
+            self.state["raw"][source] = text[:120]
+        if not clean or clean in HALLUCINATED or SUBTITLES.search(text.lower()):
+            return
+        now = time.time()
+        phrase = subject_from(clean, strict=source == "music")
+        if source == "voice":
+            self._set(heard=text, speech_at=now)
+            if phrase:   # also the same word again: it comes back when the music had taken over in between
+                self._set(word=phrase, word_at=now)
+        else:
+            self._set(sung=text)
+            if phrase:
+                self._set(lyric=phrase, lyric_at=now)
+
+    def _read(self, model, vad, ring: Ring, k: dict, partial_every: float):
+        """the next utterance of one input, or None: Whisper only runs when the voice activity detector hears speech
+        (or singing), on that utterance; a long one is read in between, every partial_every seconds"""
+        from faster_whisper.vad import get_speech_timestamps
+
+        pos = ring.pos
+        if pos - k["checked"] < RATE // 5:
+            return None
+        k["checked"] = pos
+        win, start = ring.since(max(k["done"], pos - 5 * RATE))
+        if len(win) < RATE // 4:
+            return None
+        peak = float(np.abs(win).max())
+        if peak < 0.004:          # silence
+            return None
+        a16 = to16k(win) * min(0.5 / peak, 30.0)
+        spans = get_speech_timestamps(a16, vad)
+        k["vad"] += 1
+        if not spans:
+            return None
+        k["hits"] += 1
+        if ring is self.voice:
+            self.voice_at = time.time()
+        s0, s1 = spans[0]["start"], spans[-1]["end"]
+        ended = len(a16) - s1 >= 0.3 * VAD_RATE
+        if not ended and (s1 - s0 < 1.5 * VAD_RATE or time.time() - k["partial_at"] < partial_every):
+            return None
+        pad = int(0.15 * VAD_RATE)
+        clip = a16[max(0, s0 - pad): s1 + pad]
+        t = time.perf_counter()
+        lang = self._language(model, clip)
+        segs, info = model.transcribe(clip, task="translate", language=lang, beam_size=1, vad_filter=False,
+                                      without_timestamps=True, condition_on_previous_text=False)
+        text = " ".join(x.text.strip() for x in segs).strip()
+        if (ring is self.voice and self.lang is None and len(clip) < 2.5 * VAD_RATE
+                and not subject_from(clean_text(text), strict=True)):
+            # a short call that gave no thing: English first, then German, so try the other one
+            other = "de" if lang == "en" else "en"
+            segs, _ = model.transcribe(clip, task="translate", language=other, beam_size=1, vad_filter=False,
+                                       without_timestamps=True, condition_on_previous_text=False)
+            again = " ".join(x.text.strip() for x in segs).strip()
+            if subject_from(clean_text(again), strict=True):
+                text, lang = again, other
+        k["read"] += 1
+        self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)
+        if ended:
+            k["done"] = start + min(len(a16), s1 + pad) * 3
+        else:
+            k["partial_at"] = time.time()
+        return text
+
+    def _speech_loop(self) -> None:
+        from faster_whisper.vad import VadOptions
+
+        vad = VadOptions(threshold=0.45, min_speech_duration_ms=120, min_silence_duration_ms=250, speech_pad_ms=100)
+        # the microphone every 0.2 s; the music (singing) less often, a song is read every 2 s at most
+        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.6, 2.0)]
+        keep = {name: {"checked": 0, "done": 0, "partial_at": 0.0, "next": 0.0, "vad": 0, "hits": 0, "read": 0}
+                for name, *_ in inputs}
+        with self.lock:
+            self.state["counts"] = keep
+        while True:
+            time.sleep(0.2)
+            for name, ring, every, partial_every in inputs:
+                k = keep[name]
+                try:
+                    on = self.wanted["voice"] if name == "voice" else self.wanted["lyrics"]
+                    if not on:
+                        k["checked"] = k["done"] = ring.pos
+                        continue
+                    if time.time() < k["next"]:
+                        continue
+                    k["next"] = time.time() + every
+                    model = self._whisper or self._load_whisper()
+                    text = self._read(model, vad, ring, k, partial_every)
+                    if text is not None:
+                        self._heard(text, name)
+                except Exception as e:
+                    traceback.print_exc()
+                    self._set(speech="error: " + str(e)[:200])
+                    time.sleep(5)
+
+    # ---- sounds and music style
+    def _clap_loop(self) -> None:
+        next_music = 0.0
+        while True:
+            time.sleep(0.75 if self.device == "cuda" else 1.5)
+            if not (self.wanted["voice"] or self.wanted["music"]):
+                continue
+            try:
+                c = self._clap or self._load_clap()
+                torch = c["torch"]
+                now = time.time()
+                with torch.inference_mode():
+                    # sounds: from the microphone, the last 2 s
+                    if self.wanted["voice"] and self.wanted["sounds"] and now - self.voice.at < 1.0:
+                        a = self.voice.last(2.0)
+                        if len(a) >= RATE // 2 and float(np.sqrt(np.mean(a * a))) > 0.003:
+                            t = time.perf_counter()
+                            p = torch.softmax(self._audio_emb(c, a) @ c["sound_emb"].T * c["scale"], -1)[0]
+                            self._set(clap_ms=round((time.perf_counter() - t) * 1000))
+                            i = int(p.argmax())
+                            labels = list(SOUNDS) + QUIET
+                            quiet = float(p[len(SOUNDS):].max())
+                            # An event must clearly beat talking, music and silence. While someone talks only an
+                            # animal counts, and a surer one: a clap, a cough or footsteps then were the speaker.
+                            # While music plays, only an animal counts as well: CLAP took the demo beat's hi-hat
+                            # for "a clock ticking" again and again.
+                            talking = now - self.voice_at < 2.5 or now - self.state["speech_at"] < 3.0
+                            music = now - self.beat_at < 3.0
+                            animal = i < len(SOUNDS) and labels[i] in ANIMALS
+                            if animal:
+                                need = 0.6 if (talking or music) else 0.45
+                            else:
+                                need = None if (talking or music) else 0.6
+                            if (need is not None and i < len(SOUNDS) and float(p[i]) > need
+                                    and float(p[i]) > 1.5 * quiet):
+                                self._set(sound=SOUNDS[labels[i]], sound_label=labels[i], sound_rank=2 if animal else 1,
+                                          sound_p=round(float(p[i]), 2), sound_at=now)
+                    # music style: from what plays, every 5 s on the last 10 s
+                    if self.wanted["music"] and now >= next_music and now - self.music.at < 2.0:
+                        next_music = now + 5.0
+                        a = self.music.last(10.0)
+                        if len(a) >= 3 * RATE and float(np.sqrt(np.mean(a * a))) > 0.003:
+                            p = torch.softmax(self._audio_emb(c, a) @ c["genre_emb"].T * c["scale"], -1)[0]
+                            p = p.cpu().numpy()
+                            fams = list(FAMILIES)
+                            fam_p = np.zeros(len(fams), np.float32)
+                            for label, prob in zip(GENRES, p):
+                                fam_p[fams.index(GENRES[label])] += prob
+                            # smoothed over the checks, so one odd window does not switch the look
+                            self._genre_p = fam_p if self._genre_p is None else 0.65 * self._genre_p + 0.35 * fam_p
+                            i = int(self._genre_p.argmax())
+                            self._set(music=fams[i], music_p=round(float(self._genre_p[i]), 2))
+            except Exception as e:
+                traceback.print_exc()
+                self._set(sounds="error: " + str(e)[:200])
+                time.sleep(5)
+
+
+def _unit(torch, out):
+    """transformers 5 returns an output object whose pooler_output is the projected vector; normalized here"""
+    x = out.pooler_output if hasattr(out, "pooler_output") else out
+    return torch.nn.functional.normalize(x, dim=-1)
