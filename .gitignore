@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+# Jeveration-Test build output (the setup exe goes to the GitHub release)
+Jeveration-Test/setup/build/

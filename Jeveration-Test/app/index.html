@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jeveration-Test</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root {
+    --bg: #f5f5f2; --fg: #1c1c1a; --muted: #6a6a64; --card: #ffffff; --line: #dcdcd6;
+    --accent: #2f66d0; --accent-fg: #ffffff; --warn: #9a5b00; --err: #b3261e; --ok: #2e7d4f; --note: #eef3fc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --fg: #ebebe8; --muted: #9b9b95; --card: #1e1e1c; --line: #33332f;
+            --accent: #7ea6ff; --accent-fg: #0f0f0e; --warn: #e0a64a; --err: #ff8a80; --ok: #7fd3a1; --note: #1d2433; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }  /* also where a class sets display (main is a grid) */
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  a { color: var(--accent); }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 12px 20px 0;
+           border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 5; }
+  .brand { padding-bottom: 10px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; }
+  #speed { padding: 2px 14px 10px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); text-align: center; }
+  #speed .big { font-size: 22px; font-weight: 700; color: var(--accent); line-height: 1.15; font-variant-numeric: tabular-nums; }
+  #speed .small { font-size: 12px; color: var(--muted); }
+  #status { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right; padding-bottom: 10px; }
+  #status b { color: var(--fg); font-weight: 600; }
+  #status .warn { color: var(--warn); }
+  .hbtn { margin-bottom: 10px; }
+  nav { flex-basis: 100%; display: flex; gap: 4px; }
+  nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 14px;
+               color: var(--muted); font-weight: 600; }
+  nav button.on { color: var(--fg); border-bottom-color: var(--accent); }
+  nav .dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--warn); margin-left: 6px; vertical-align: middle; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 20px; padding: 16px 20px 40px; }
+  @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
+  #view-models { max-width: 1100px; padding: 16px 20px 40px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card + .card { margin-top: 14px; }
+  textarea, input[type=number], input[type=text], select { font: inherit; color: var(--fg); background: var(--bg);
+           border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  textarea { width: 100%; resize: vertical; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  button.link { border: 0; padding: 0; background: none; color: var(--accent); font-size: 13px; text-decoration: underline; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .err { color: var(--err); }
+  .okc { color: var(--ok); }
+  .hint { background: var(--note); border: 1px solid var(--accent); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .hint b { font-size: 16px; }
+  #count { width: 70px; }
+  .grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  @media (max-width: 1400px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 700px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .draft { position: relative; border-radius: 8px; overflow: hidden; outline: 3px solid transparent;
+           outline-offset: -3px; cursor: pointer; background: var(--line); }
+  .draft img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+  .draft .lab { position: absolute; left: 6px; bottom: 6px; font-size: 12px; background: rgba(0,0,0,.6);
+                color: #fff; padding: 1px 6px; border-radius: 4px; }
+  .draft.sel { outline-color: var(--accent); }
+  .draft.sel::after { content: "✓"; position: absolute; top: 6px; right: 8px; color: #fff; background: var(--accent);
+                      width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; }
+  aside .card { position: sticky; top: 120px; }
+  h2 { font-size: 15px; margin: 0 0 10px; font-weight: 650; }
+  #selprev { width: 100%; aspect-ratio: 1; border-radius: 8px; background: var(--line); display: grid;
+             place-items: center; color: var(--muted); font-size: 13px; overflow: hidden; }
+  #selprev img { width: 100%; height: 100%; object-fit: cover; }
+  .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--note); font-size: 13px; }
+  label.f { display: block; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg label { padding: 5px 12px; cursor: pointer; font-size: 14px; }
+  .seg input { display: none; }
+  .seg input:checked + span { color: var(--accent); font-weight: 650; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 12px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  section { margin-top: 22px; }
+  .final { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .final + .final { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .final .src img { width: 100%; border-radius: 6px; display: block; }
+  .final .imgs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+  .final .imgs img { width: 100%; max-width: 640px; border-radius: 8px; display: block; cursor: zoom-in; }
+  .hist { display: flex; gap: 12px; align-items: center; padding: 8px 0; cursor: pointer; border-top: 1px solid var(--line); }
+  .hist:first-child { border-top: 0; }
+  .hist img { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; flex: none; }
+  .hist .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist:hover .p { color: var(--accent); }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .mg { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+  .mg h3 { margin: 0; font-size: 15px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 9px; margin-left: 6px;
+         border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+  .tag.rec { border-color: var(--ok); color: var(--ok); }
+  .tag.ready { background: var(--ok); color: var(--accent-fg); border-color: var(--ok); }
+  .sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 22px; }
+  .sets label.f { margin-top: 10px; }
+  .sets select, .sets input[type=text], .sets input[type=number] { width: 100%; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Jeveration-Test</h1>
+    <div class="sub">Drafts at 512 × 512 with Jeveration in one forward pass, the final image with Qwen-Image-2512 + Wuli Turbo</div>
+  </div>
+  <div id="speed" hidden title="Median time per draft, from the prompt to the finished pixels"><div class="big" id="speedval"></div><div class="small" id="speedsub"></div></div>
+  <div id="status">connecting …</div>
+  <button id="free" class="hbtn" title="Moves Jeveration to system RAM and stops the Qwen part, e.g. before a game">Free the GPU</button>
+  <button id="quit" class="hbtn">Quit</button>
+  <nav><button id="tab-drafts" class="on">Drafts</button><button id="tab-models">Models &amp; settings<span id="mdot" class="dot" hidden></span></button></nav>
+</header>
+
+<main id="view-drafts">
+  <div>
+    <div id="nomodels" class="hint" hidden>
+      <b>First download the models.</b>
+      <div style="margin-top:4px">Jeveration needs 17.9 GB once, the final images with Qwen-Image-2512 another 26 to 31 GB.
+        The downloads run in this app; when Jeveration's are done, it loads by itself.</div>
+      <div class="row"><button class="primary" id="gomodels">Open Models &amp; settings</button>
+        <span id="nomodels-dl" class="muted"></span></div>
+    </div>
+    <div class="card">
+      <textarea id="prompt" rows="3" placeholder="Prompt in English, in whole sentences: medium and style, subject, light, background"></textarea>
+      <div class="row">
+        <button id="go" class="primary">10 drafts</button>
+        <label class="muted">Count <input id="count" type="number" min="1" max="40" value="10"></label>
+        <span class="muted"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> makes drafts, <kbd>1</kbd>–<kbd>0</kbd> picks one, double-click opens it full size</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span id="round" class="muted"></span>
+        <button id="openround" class="link" hidden>Open folder</button>
+      </div>
+    </div>
+    <div id="drafts" class="grid"></div>
+
+    <section id="finsec" hidden>
+      <h2>Final images of this round</h2>
+      <div id="finals" class="card"></div>
+    </section>
+
+    <section>
+      <h2>Earlier rounds <button id="openall" class="link">Open the output folder</button></h2>
+      <div id="history" class="card"><span class="muted">none yet</span></div>
+    </section>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>Finish with Qwen Turbo</h2>
+      <div id="selprev">Click a draft</div>
+      <div id="selinfo" class="muted" style="margin-top:6px"></div>
+
+      <label class="f" for="fprompt">Prompt for the final image</label>
+      <textarea id="fprompt" rows="4"></textarea>
+
+      <label class="f" for="denoise">Freedom for Qwen (denoise): <b id="dval"></b></label>
+      <input id="denoise" type="range" min="0.35" max="0.95" step="0.05" value="0.55">
+      <div id="dhint" class="muted"></div>
+
+      <label class="f">Size</label>
+      <div class="seg">
+        <label><input type="radio" name="size" value="1024" checked><span>1024²</span></label>
+        <label><input type="radio" name="size" value="1328"><span>1328²</span></label>
+      </div>
+
+      <label class="f">Variants</label>
+      <div class="seg">
+        <label><input type="radio" name="var" value="1" checked><span>1</span></label>
+        <label><input type="radio" name="var" value="2"><span>2</span></label>
+        <label><input type="radio" name="var" value="4"><span>4</span></label>
+      </div>
+
+      <label class="f" for="fseed">Seed of the final image (empty = random)</label>
+      <input id="fseed" type="text" inputmode="numeric" style="width:100%">
+
+      <div class="row"><button id="fin" class="primary" disabled style="width:100%">Finish</button></div>
+      <div class="bar"><div id="prog"></div></div>
+      <div id="stage" class="muted" style="margin-top:6px"></div>
+      <div id="qnote" class="note" hidden></div>
+    </div>
+  </aside>
+</main>
+
+<div id="view-models" hidden>
+  <div id="mhint" class="hint" hidden><b>First download the models.</b>
+    <div style="margin-top:4px">Start with Jeveration: the drafts need it. The final images need one Qwen-Image-2512 version;
+      the one marked "recommended" suits your graphics card. Downloads resume where they stopped.</div></div>
+  <div id="groups"></div>
+  <div class="card">
+    <h2>Model settings</h2>
+    <div class="sets">
+      <div>
+        <label class="f" for="s-qwen">Qwen-Image-2512 version</label>
+        <select id="s-qwen"><option value="auto">Automatic: the one that suits the GPU</option><option value="nvfp4">NVFP4 (RTX 50)</option><option value="int8">INT8 (RTX 20, 30, 40)</option></select>
+        <label class="f" for="s-steps">Steps of the final image (the Wuli Turbo LoRA is made for 4)</label>
+        <input id="s-steps" type="number" min="2" max="8" step="1">
+        <label class="f" for="s-lora">Strength of the Wuli Turbo LoRA</label>
+        <input id="s-lora" type="number" min="0" max="1.5" step="0.05">
+      </div>
+      <div>
+        <label class="f" for="s-keep">Keep Qwen in system RAM between final images</label>
+        <select id="s-keep"><option value="auto">Automatic: with 48 GB of RAM or more</option><option value="yes">Yes: the next final image starts faster</option><option value="no">No: frees the RAM after each final image</option></select>
+        <label class="f" for="s-denoise">Default freedom for Qwen (denoise)</label>
+        <input id="s-denoise" type="number" min="0.35" max="0.95" step="0.05">
+        <label class="f" for="s-size">Default size</label>
+        <select id="s-size"><option value="1024">1024 × 1024</option><option value="1328">1328 × 1328</option></select>
+      </div>
+      <div>
+        <label class="f" for="s-drafts">Drafts per round</label>
+        <input id="s-drafts" type="number" min="1" max="40" step="1">
+        <label class="f" for="s-variants">Default variants of a final image</label>
+        <select id="s-variants"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
+        <label class="f" for="s-output">Output folder (empty = Pictures\Jeveration-Test)</label>
+        <input id="s-output" type="text" spellcheck="false">
+      </div>
+    </div>
+    <div class="row"><button id="s-save" class="primary">Save settings</button><span id="s-msg" class="muted"></span></div>
+  </div>
+  <div class="card muted" id="minfo"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let cur = null, sel = null, busy = false, seenJob = null, quitArmed = 0, qReady = false, modelsReady = true;
+let view = 'drafts', delArmed = {}, settingsShown = false, autoTabDone = false;
+const fmt = (x, d = 1) => Number(x).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const gb = b => fmt(b / 1e9, 1);
+const fileUrl = (sid, f) => `/files/${encodeURIComponent(sid)}/${encodeURIComponent(f)}`;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const dur = ms => ms < 1000 ? `${Math.round(ms)} ms` : `${fmt(ms / 1000, ms < 10000 ? 2 : 1)} s`;
+const median = xs => { const a = xs.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const mins = s => s == null ? '' : s < 90 ? `${Math.round(s)} s left` : `${Math.round(s / 60)} min left`;
+function showSpeed(big, small) { $('#speed').hidden = false; $('#speedval').textContent = big; $('#speedsub').textContent = small; }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} :
+    {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function setView(v) {
+  view = v;
+  $('#view-drafts').hidden = v !== 'drafts';
+  $('#view-models').hidden = v !== 'models';
+  $('#tab-drafts').classList.toggle('on', v === 'drafts');
+  $('#tab-models').classList.toggle('on', v === 'models');
+  if (v === 'models') loadModels();
+}
+
+function hint() {
+  const v = parseFloat($('#denoise').value);
+  $('#dval').textContent = fmt(v, 2);
+  $('#dhint').textContent = v < 0.5 ? 'very close to the draft; the softness of the 512 px draft can stay'
+    : v < 0.65 ? 'keeps subject, shape and angle; lettering and details are drawn new (default 0.55)'
+    : v < 0.8 ? 'keeps layout and angle, parts may change (at 0.70 a lid went missing)'
+    : 'keeps only the subject and the rough layout; the angle can change';
+}
+
+function countLabel() {
+  const n = Math.max(1, Math.min(40, parseInt($('#count').value) || 10));
+  $('#go').textContent = `${n} draft${n === 1 ? '' : 's'}`;
+  return n;
+}
+
+function select(seed) {
+  sel = seed;
+  document.querySelectorAll('.draft').forEach(e => e.classList.toggle('sel', Number(e.dataset.seed) === seed));
+  const d = cur && cur.drafts.find(x => x.seed === seed);
+  $('#selprev').innerHTML = d ? `<img src="${fileUrl(cur.id, d.file)}" alt="picked draft">` : 'Click a draft';
+  $('#selinfo').textContent = d ? `Draft with seed ${d.seed}, made in ${dur(d.ms)}` : '';
+  if (cur && view === 'drafts') history.replaceState(null, '', `#s=${encodeURIComponent(cur.id)}${d ? `&d=${d.seed}` : ''}`);
+  updateButtons();
+}
+
+function showSession(s, fresh) {
+  cur = s;
+  if (fresh) { sel = null; $('#fprompt').value = s.prompt; $('#prompt').value = s.prompt; }
+  const g = $('#drafts');
+  g.innerHTML = '';
+  s.drafts.forEach((d, i) => {
+    const el = document.createElement('div');
+    el.className = 'draft';
+    el.dataset.seed = d.seed;
+    el.title = `seed ${d.seed}, ${dur(d.ms)}`;
+    el.innerHTML = `<img src="${fileUrl(s.id, d.file)}" alt="draft ${i + 1}" loading="lazy"><span class="lab">${(i + 1) % 10} · ${dur(d.ms)}</span>`;
+    el.onclick = () => select(d.seed);
+    el.ondblclick = () => window.open(fileUrl(s.id, d.file), '_blank');
+    g.appendChild(el);
+  });
+  const per = s.ms_per_image || median(s.drafts.map(x => x.ms));
+  showSpeed(`${dur(per)} per image`, `${s.drafts.length} drafts in ${fmt(s.drafts_s)} s with Jeveration`);
+  $('#round').textContent = `${s.drafts.length} drafts in ${fmt(s.drafts_s)} s, ${dur(per)} per image (median) · ${s.created}`;
+  $('#openround').hidden = false;
+  select(sel);
+  renderFinals();
+}
+
+function renderFinals() {
+  const box = $('#finals');
+  if (!cur || !cur.finals.length) { $('#finsec').hidden = true; return; }
+  $('#finsec').hidden = false;
+  box.innerHTML = cur.finals.slice().reverse().map(f => {
+    const d = cur.drafts.find(x => x.seed === f.draft_seed);
+    const imgs = f.files.map(n => `<a href="${fileUrl(cur.id, n)}" target="_blank"><img src="${fileUrl(cur.id, n)}" alt="final image" loading="lazy"></a>`).join('');
+    const p = f.prompt !== cur.prompt ? `<div class="muted">Prompt: ${esc(f.prompt)}</div>` : '';
+    return `<div class="final"><div class="src">${d ? `<img src="${fileUrl(cur.id, d.file)}" alt="draft">` : ''}
+      <div class="muted">draft ${f.draft_seed}</div></div>
+      <div><div class="imgs">${imgs}</div>
+      <div class="muted" style="margin-top:6px">denoise ${fmt(f.denoise, 2)} · ${f.size}² · seed ${f.final_seed}${f.model ? ` · ${esc(f.model.toUpperCase())}` : ''} · ${fmt(f.total_s)} s in all${f.s_per_image ? `, Qwen ${fmt(f.s_per_image)} s per image` : ''}</div>${p}</div></div>`;
+  }).join('');
+}
+
+async function loadHistory() {
+  try {
+    const items = await api('/api/sessions');
+    const box = $('#history');
+    if (!items.length) { box.innerHTML = '<span class="muted">none yet</span>'; return items; }
+    box.innerHTML = '';
+    items.slice(0, 40).forEach(s => {
+      const el = document.createElement('div');
+      el.className = 'hist';
+      const first = s.finals.length ? s.finals[s.finals.length - 1].files[0] : (s.drafts[0] || {}).file;
+      el.innerHTML = `${first ? `<img src="${fileUrl(s.id, first)}" alt="">` : ''}<div style="min-width:0">
+        <div class="p">${esc(s.prompt)}</div><div class="muted">${s.created} · ${s.drafts.length} drafts · ${s.finals.length} final</div></div>`;
+      el.onclick = () => { showSession(s, true); setView('drafts'); window.scrollTo({top: 0, behavior: 'smooth'}); };
+      box.appendChild(el);
+    });
+    return items;
+  } catch (e) { return []; /* app not reachable: the status line says so */ }
+}
+
+async function reloadCur() {
+  if (!cur) return;
+  const items = await api('/api/sessions');
+  const s = items.find(x => x.id === cur.id);
+  if (s) showSession(s, false);
+  loadHistory();
+}
+
+let jobRunning = false;
+function updateButtons() {
+  $('#go').disabled = busy || jobRunning || !modelsReady;
+  $('#fin').disabled = busy || jobRunning || !cur || sel === null || !qReady;
+}
+
+async function makeDrafts() {
+  if ($('#go').disabled) return;
+  const prompt = $('#prompt').value.trim();
+  if (!prompt) { $('#round').innerHTML = '<span class="err">Please enter a prompt.</span>'; return; }
+  const n = countLabel();
+  busy = true; updateButtons();
+  $('#round').textContent = `Jeveration makes ${n} drafts …`;
+  try {
+    const s = await api('/api/drafts', {prompt, n});
+    showSession(s, true);
+    loadHistory();
+  } catch (e) {
+    $('#round').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally { busy = false; updateButtons(); }
+}
+
+async function finalize() {
+  if (!cur || sel === null || $('#fin').disabled) return;
+  const body = {
+    session: cur.id, seed: sel, prompt: $('#fprompt').value.trim(),
+    denoise: parseFloat($('#denoise').value),
+    size: parseInt(document.querySelector('input[name=size]:checked').value),
+    variants: parseInt(document.querySelector('input[name=var]:checked').value),
+    final_seed: $('#fseed').value.trim() || null,
+  };
+  try {
+    await api('/api/finalize', body);
+    jobRunning = true; updateButtons();
+    $('#stage').textContent = 'starting …';
+    refresh();
+  } catch (e) { $('#stage').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+function applyDefaults(s) {
+  $('#count').value = s.drafts; countLabel();
+  $('#denoise').value = s.denoise; hint();
+  const r = document.querySelector(`input[name=size][value="${s.size}"]`); if (r) r.checked = true;
+  const v = document.querySelector(`input[name=var][value="${s.variants}"]`); if (v) v.checked = true;
+}
+
+function fillSettings(s) {
+  $('#s-qwen').value = s.qwen; $('#s-steps').value = s.steps; $('#s-lora').value = s.lora_strength;
+  $('#s-keep').value = s.keep_qwen; $('#s-denoise').value = s.denoise; $('#s-size').value = String(s.size);
+  $('#s-drafts').value = s.drafts; $('#s-variants').value = String(s.variants); $('#s-output').value = s.output;
+}
+
+function groupCard(g, m) {
+  const d = m.download, mine = d.state === 'running' && d.groups.includes(g.id), other = d.state === 'running' && !mine;
+  const pct = mine && d.total ? d.done / d.total : g.have / g.total;
+  let line, buttons;
+  if (g.state === 'ready') {
+    line = `<span class="okc">Ready</span> · ${gb(g.total)} GB`;
+    const armed = Date.now() - (delArmed[g.id] || 0) < 3000;
+    buttons = `<button data-del="${g.id}">${armed ? 'Really delete?' : 'Delete'}</button>`;
+  } else if (mine) {
+    const speed = d.speed ? ` · ${fmt(d.speed / 1e6, 0)} MB/s · ${mins(d.eta_s)}` : '';
+    line = `Downloading ${fmt(pct * 100, 0)} % · ${gb(d.done)} of ${gb(d.total)} GB${speed}<br><span class="muted">${esc(d.label)}</span>`;
+    buttons = `<button data-cancel="1">Cancel</button>`;
+  } else {
+    const part = g.have ? ` (${gb(g.have)} GB of it are there already)` : '';
+    line = `Not downloaded · ${gb(g.total - g.have)} GB to download${part}`;
+    buttons = `<button class="primary" data-dl="${g.id}" ${other ? 'disabled title="Another download is running"' : ''}>Download</button>`;
+  }
+  const err = d.state === 'error' && d.groups.includes(g.id) ? `<div class="err" style="margin-top:6px">The download stopped: ${esc(d.error)}. Download again to resume.</div>` : '';
+  const tags = (g.recommended ? '<span class="tag rec">recommended for this GPU</span>' : '') + (g.state === 'ready' ? '<span class="tag ready">ready</span>' : '');
+  return `<div class="card"><div class="mg"><div><h3>${esc(g.title)}<span class="tag">for the ${esc(g.use)}</span>${tags}</h3>
+    <div class="muted" style="margin-top:4px">${esc(g.about)}</div></div><div>${buttons}</div></div>
+    <div style="margin-top:8px">${line}</div>${err}
+    <div class="bar"><div style="width:${Math.round(pct * 100)}%"></div></div></div>`;
+}
+
+async function loadModels() {
+  let m;
+  try { m = await api('/api/models'); } catch (e) { return; }
+  const jev = m.groups.find(g => g.id === 'jeveration');
+  $('#mhint').hidden = jev.state === 'ready';
+  $('#groups').innerHTML = m.groups.map(g => groupCard(g, m)).join('');
+  document.querySelectorAll('[data-dl]').forEach(b => b.onclick = async () => {
+    try { await api('/api/models/download', {group: b.dataset.dl}); } catch (e) { alertLine(e.message); }
+    loadModels();
+  });
+  document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { await api('/api/models/cancel', {}).catch(() => {}); loadModels(); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.del;
+    if (Date.now() - (delArmed[id] || 0) > 3000) { delArmed[id] = Date.now(); loadModels(); return; }
+    delArmed[id] = 0;
+    try { const r = await api('/api/models/delete', {group: id}); alertLine(`Deleted: ${gb(r.freed)} GB freed.`); } catch (e) { alertLine(e.message); }
+    loadModels(); refresh();
+  });
+  if (!settingsShown) { fillSettings(m.settings); settingsShown = true; }
+  $('#minfo').innerHTML = `Models folder: ${esc(m.folder)} · ${m.disk_free_gb == null ? '' : `${fmt(m.disk_free_gb, 0)} GB free on that drive`}<br>` +
+    `Images go to: ${esc(m.output)} · GPU: ${esc(m.gpu || 'no NVIDIA GPU found')} · system RAM: ${m.ram_gb} GB`;
+}
+
+function alertLine(t) { $('#s-msg').textContent = t; setTimeout(() => { if ($('#s-msg').textContent === t) $('#s-msg').textContent = ''; }, 6000); }
+
+let firstStatus = true;
+async function refresh() {
+  let st;
+  try { st = await api('/api/status'); }
+  catch (e) { $('#status').innerHTML = '<span class="warn">Jeveration-Test is not reachable</span>'; return; }
+  const gpu = st.gpu ? `${esc(st.gpu)}${st.vram_free_gb == null ? '' : ` · ${fmt(st.vram_free_gb)} of ${fmt(st.vram_total_gb)} GB free`}` : 'no NVIDIA GPU found';
+  const q = st.qwen.ready ? `Qwen ${esc((st.qwen.kind || '').toUpperCase())}${st.qwen.running ? ' (loaded)' : ''}` : 'Qwen not downloaded';
+  $('#status').innerHTML = `Jeveration: <b>${esc(st.models_ready ? st.jeveration : 'models missing')}</b> · ${gpu} · ${q}` +
+    (st.note && st.models_ready ? `<br><span class="warn">${esc(st.note)}</span>` : '');
+  modelsReady = st.models_ready; qReady = st.qwen.ready;
+  $('#nomodels').hidden = modelsReady;
+  $('#mdot').hidden = modelsReady && qReady;
+  const d = st.download;
+  $('#nomodels-dl').textContent = d.state === 'running' ? `Downloading ${d.total ? fmt(d.done / d.total * 100, 0) : 0} % (${gb(d.done)} of ${gb(d.total)} GB) …` : '';
+  if (!modelsReady && !autoTabDone) { autoTabDone = true; setView('models'); }
+  const why = st.qwen.why || '';
+  $('#qnote').hidden = !why;
+  $('#qnote').textContent = why;
+  if (firstStatus) { applyDefaults(st.settings); }
+  const j = st.job;
+  jobRunning = !!(j && j.status === 'running');
+  if (firstStatus) { firstStatus = false; if (j && !jobRunning) seenJob = j.id; }
+  if (j) {
+    if (jobRunning || seenJob !== j.id) $('#prog').style.width = `${Math.round((j.progress || 0) * 100)}%`;
+    if (jobRunning) {
+      $('#stage').textContent = `${j.stage} · ${fmt(j.elapsed_s, 0)} s`;
+    } else if (seenJob !== j.id) {
+      seenJob = j.id;
+      if (j.status === 'done') {
+        const n = (j.files || []).length || 1;
+        $('#stage').innerHTML = `<span style="color:var(--ok)">Done in ${fmt(j.total_s)} s</span>` + (j.qwen_s ? `, Qwen ${fmt(j.qwen_s / n)} s per image` : '');
+        if (cur && j.session === cur.id) reloadCur(); else loadHistory();
+      } else {
+        $('#stage').innerHTML = `<span class="err">${esc(j.error || j.status)}</span>`;
+      }
+    }
+  }
+  if (view === 'models') loadModels();
+  updateButtons();
+}
+
+$('#tab-drafts').onclick = () => setView('drafts');
+$('#tab-models').onclick = () => setView('models');
+$('#gomodels').onclick = () => setView('models');
+$('#go').onclick = makeDrafts;
+$('#fin').onclick = finalize;
+$('#count').oninput = countLabel;
+$('#denoise').oninput = hint;
+$('#prompt').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); makeDrafts(); } });
+$('#fprompt').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); finalize(); } });
+document.addEventListener('keydown', e => {
+  if (view !== 'drafts' || ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) || !cur) return;
+  if (/^[0-9]$/.test(e.key)) {
+    const i = e.key === '0' ? 9 : Number(e.key) - 1;
+    if (cur.drafts[i]) select(cur.drafts[i].seed);
+  }
+});
+$('#openround').onclick = () => cur && api('/api/open-folder', {session: cur.id}).catch(() => {});
+$('#openall').onclick = () => api('/api/open-folder', {}).catch(() => {});
+$('#s-save').onclick = async () => {
+  const body = {qwen: $('#s-qwen').value, steps: $('#s-steps').value, lora_strength: $('#s-lora').value,
+    keep_qwen: $('#s-keep').value, denoise: $('#s-denoise').value, size: $('#s-size').value,
+    drafts: $('#s-drafts').value, variants: $('#s-variants').value, output: $('#s-output').value.trim()};
+  try {
+    const m = await api('/api/settings', body);
+    fillSettings(m.settings); applyDefaults(m.settings); alertLine('Saved.');
+    loadHistory(); refresh();
+  } catch (e) { alertLine(e.message); }
+};
+$('#free').onclick = async () => {
+  $('#free').disabled = true;
+  try { await api('/api/free', {}); $('#stage').textContent = 'The GPU is free: Jeveration waits in system RAM.'; }
+  catch (e) { $('#stage').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $('#free').disabled = false; refresh(); }
+};
+$('#quit').onclick = async () => {
+  if (Date.now() - quitArmed > 3000) {
+    quitArmed = Date.now(); $('#quit').textContent = 'Really quit?';
+    setTimeout(() => { $('#quit').textContent = 'Quit'; }, 3000);
+    return;
+  }
+  try { await api('/api/quit', {}); } catch (e) { /* it is stopping */ }
+  document.body.innerHTML = '<div style="padding:40px;font:16px system-ui">Jeveration-Test has stopped and the GPU is free. ' +
+    'Start it again from the Start menu (Jeveration-Test). A stopped download goes on where it stopped when you start it again.</div>';
+};
+
+async function init() {
+  hint(); countLabel();
+  await refresh();
+  const items = await loadHistory();
+  const h = new URLSearchParams(location.hash.slice(1));
+  const s = items.find(x => x.id === h.get('s')) || items[0];
+  if (s) { showSession(s, true); if (h.get('d')) select(Number(h.get('d'))); }
+  if (h.get('view') === 'models') setView('models');
+  setInterval(refresh, 1500);
+}
+init();
+</script>
+</body>
+</html>

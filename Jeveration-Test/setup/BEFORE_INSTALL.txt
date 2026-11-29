@@ -1,0 +1,19 @@
+Jeveration-Test makes ten drafts in about two seconds with Jeveration, a model that writes a whole 512 x 512 image in one forward pass of a language model. A picked draft can then be finished at 1024 x 1024 with Qwen-Image-2512 and the Wuli Turbo LoRA (4 steps), in the app's own ComfyUI. Nothing else has to be installed.
+
+What the setup does
+After copying the app (about 25 MB) the setup downloads Python 3.12 and the packages, PyTorch with CUDA among them: about 6 GB, with its progress in percent. That takes about 10 minutes on a 100 Mbit/s line and needs about 11 GB in the folder you choose.
+
+The models come after that, in the app: open "Models & settings" and download them there, with progress, pause and resume.
+- Jeveration, for the drafts: 17.9 GB
+- Qwen-Image-2512 with the Wuli Turbo LoRA, for the final images: 25.7 GB (NVFP4, for RTX 50) or 31.4 GB (INT8, for RTX 20/30/40)
+Plan on about 30 minutes per 20 GB on a 100 Mbit/s line. All in all the folder grows to about 55 to 60 GB.
+
+What your PC needs
+- an NVIDIA graphics card with 16 GB of VRAM, RTX 30 series or newer (for example RTX 3090, RTX 4060 Ti 16 GB, RTX 4070 Ti Super, RTX 4080, RTX 5060 Ti 16 GB, RTX 5070 Ti, RTX 5080). Jeveration takes 13.9 GB; with 12 GB or less it does not start.
+- a recent NVIDIA driver: 570 or newer, 580 or newer for the final images (CUDA 13)
+- 32 GB of system RAM (Jeveration waits there while Qwen draws)
+- Windows 10 or 11, 64-bit, and an SSD
+AMD, Intel and Apple graphics are not supported: Jeveration needs CUDA and Triton.
+
+Licenses
+The app is MIT. Jeveration, Qwen3.5-4B, Qwen-Image-2512 and the Wuli Turbo LoRA are Apache-2.0; ComfyUI is GPL-3.0. The list is in the folder "licenses" after the setup.
