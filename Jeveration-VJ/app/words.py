@@ -1,0 +1,203 @@
+"""Word lists for Jeveration-VJ: which heard words can be drawn, English first (German in german.py).
+
+A transcription becomes a subject only through these lists (or a short call of one or two words): Jeveration draws
+words it does not know as things as strange letters. listen.py scores the things of a line and takes the most likely
+one; this file only says what each word is.
+"""
+
+# words that are never a thing to draw
+STOP = set("""a an the and or but if then so to of in on at by for with from into onto over under up down out off
+again more most some any all each every no not only own same than too very just also is are was were be been being
+am do does did doing have has had having i me my we our you your he him his she her it its they them their this that
+these those what which who whom whose when where why how here there now yes yeah okay ok oh hey hello hi please thank
+thanks well like can could will would shall should may might must let get got go going come came see look say said
+one two three lot thing things something anything nothing everything really maybe quite much many little bit says tell
+tells told make makes made goes went give gives gave take takes took want wants know knows knew think thinks mean means
+need needs wanna gonna gotta feel feels felt believe remember forget try tried keep kept leave call called turn put
+show find found hold held live lived stay stop start wait talk ask bring work everybody somebody nobody anybody
+everyone someone anyone ever never always forever still yet though through about around away back inside outside
+without within because cause till until while today tomorrow yesterday bad good best better great nice fine sweet
+right wrong true real sure last first next other another enough way kind sort part side ooh whoa uh mm la na da
+ah ha hmm huh alright anymore tonight's baby's girl's yo uh-huh ay ayy hm mmm ooh-ooh la-la na-na whoa-oh woah yeah-yeah
+same such own both few less least lot lots plenty whole half everything's nothing's gonna wanna gotta tryna lemme
+gimme ain't aint cuz cos coz ya yall y'all ma pa mama papa daddy honey sugar darling dear babe""".split())
+
+# colour, size, material and mood: they stay with the thing after them ("big red rocket")
+ADJECTIVES = set("""red blue green yellow orange purple violet pink black white golden gold silver grey gray brown
+turquoise crimson scarlet emerald azure indigo magenta cyan beige ivory bronze copper rainbow neon glowing shiny
+bright dark big small giant tiny huge little old young new ancient happy sad angry crystal wooden metal frozen magic
+burning flaming broken polar electric cosmic glittering sparkling shining fiery icy wild sleeping dancing flying
+floating spinning hungry lonely lost broken holy wicked evil cute fluffy furry tall short long round empty heavy
+mechanical robotic invisible transparent glass stone iron steel plastic paper velvet silk diamond pixel retro
+futuristic tropical arctic underwater haunted enchanted mystic mysterious royal tiny colorful colourful pastel""".split())
+
+# What can be drawn: concrete things a picture can show. Singular forms; plurals are found by the code.
+DRAWABLE = set("""
+ant fly antelope ape armadillo baboon badger bat bear beaver bee beetle bison boar buffalo bull bulldog bunny butterfly
+camel canary cat caterpillar cheetah chick chicken chimpanzee chipmunk cobra cockatoo cow coyote crab crane cricket
+crocodile crow deer dinosaur dodo dog dolphin donkey dove dragonfly duck eagle eel elephant elk falcon ferret finch
+firefly fish flamingo fox frog gazelle gecko giraffe goat goldfish goose gorilla grasshopper gull hamster hare hawk
+hedgehog hen heron hippo hippopotamus hornet horse hummingbird hyena iguana jaguar jellyfish kangaroo kitten koala
+ladybug lamb lemur leopard lion lizard llama lobster lynx macaw magpie mammoth manatee meerkat mole mongoose monkey
+moose mosquito moth mouse mule narwhal newt nightingale octopus orangutan orca ostrich otter owl ox oyster panda
+panther parrot peacock pelican penguin pig pigeon piranha platypus pony porcupine poodle puma puppy python rabbit
+raccoon ram rat raven reindeer rhino rhinoceros robin rooster salamander salmon scorpion seagull seahorse seal shark
+sheep shrimp skunk sloth slug snail snake sparrow spider squid squirrel starfish stingray stork swan tadpole tiger
+toad tortoise toucan trout tuna turkey turtle viper vulture walrus wasp weasel whale wolf wombat woodpecker worm yak
+zebra calf pup cub foal kitty cuckoo owlet butterfly beetle
+dragon unicorn phoenix griffin pegasus mermaid kraken hydra centaur minotaur sphinx yeti goblin troll ogre gnome pixie
+fairy elf dwarf giant cyclops werewolf vampire zombie ghost ghoul demon devil angel witch wizard sorcerer warlock
+knight king queen prince princess emperor empress pharaoh samurai ninja pirate viking cowboy astronaut robot android
+cyborg alien monster clown jester mummy skeleton skull reaper superhero hero villain spirit genie golem gargoyle
+acorn avalanche bamboo beach berry blossom boulder branch bush cactus canyon cave cliff cloud clover comet coral
+crater crystal daisy desert dew dune earth eclipse fern field flame flower fog forest fountain galaxy geyser glacier
+grass hail hill iceberg island ivy jungle lagoon lake lava leaf lightning lily lotus maple marsh meadow meteor mist
+moon moss mountain mushroom nebula oak oasis ocean orchid palm peak pebble petal pine planet pond poppy prairie
+puddle rain rainbow raindrop reef river rock root rose sand savanna sea seashell seed shell shore sky snow snowflake
+snowman star stone storm stream sun sunflower sunrise sunset swamp thorn thunder tide tornado tree tulip twig
+valley vine volcano waterfall wave willow wind aurora asteroid universe cosmos constellation supernova hurricane
+blizzard snowstorm thunderstorm iceberg glacier ice fire smoke ash ember spark rainforest canyon waterfall
+apple apricot avocado bacon bagel banana blueberry bread broccoli burger burrito butter cabbage cake candy carrot
+cereal cheese cherry chili chocolate coconut coffee cookie corn croissant cucumber cupcake donut doughnut dumpling
+egg eggplant fries garlic grape grapefruit hamburger hotdog icecream jam jelly juice kiwi lemon lemonade lettuce lime
+lollipop mango melon milk milkshake muffin noodle nut olive omelette onion orange pancake pasta peach peanut pear
+pepper pickle pie pineapple pizza plum popcorn potato pretzel pudding pumpkin raspberry rice salad sandwich sausage
+soup spaghetti steak strawberry sushi taco tea toast tomato waffle watermelon wine beer cocktail champagne whiskey
+soda honey candy marshmallow macaron cherry
+accordion airplane alarm anchor anvil apron armor arrow axe backpack bag ball balloon banjo barrel basket bathtub
+battery bell belt bench bicycle bike binoculars blanket boat bone book boomerang boot bottle bowl box bracelet brick
+bridge briefcase broom brush bubble bucket bulb bus button cage calculator calendar camera candle cannon canoe cap
+car card carpet cart castle chain chair chalice chandelier chess chest chimney clock coin comb compass computer cone
+crayon crown cup cupboard curtain cushion dagger desk diamond dice disc doll door drill drum dumbbell easel elevator
+envelope fan feather fence flag flashlight flute fork frame gem gift glass glasses globe glove goblet guitar hammer
+hammock harp hat headphones helicopter helmet horn hourglass jar jacket jewel joystick kettle key keyboard kite knife
+ladder lamp lantern laptop lasso lens lighthouse lock locomotive magnet map mask medal microphone microscope mirror
+motorcycle mug necklace needle net notebook oar orb paddle paintbrush pan paper parachute pen pencil piano pillow
+pipe plate pot present prism puppet purse puzzle pyramid quill radio rake robot rocket rope rug ruler saddle sail
+sailboat satellite saxophone scarf scissors scooter scroll sculpture shield ship shoe shovel skateboard ski
+skyscraper sled sneaker snowboard sock sofa spaceship spear speaker spoon statue submarine suitcase sword
+synthesizer table tablet tank teapot teddy telephone telescope television tent throne ticket toaster torch tower toy
+tractor trampoline treasure trophy truck trumpet tuba typewriter ufo umbrella vase violin wagon wallet wand wheel
+whistle windmill xylophone yacht yoyo zeppelin vinyl turntable cassette boombox jukebox disco laser hologram portal
+amplifier tambourine cello clarinet cymbal gong harmonica lute mandolin oboe organ trombone ukulele bagpipe
+cape cloak coat dress earring gown hoodie jeans kimono mitten pajamas robe sandal shirt skirt suit sunglasses
+sweater tiara tie tuxedo uniform veil vest wig sneakers heels crown
+airport apartment arcade arena attic bakery barn cabin cafe cathedral church circus city classroom colosseum cottage
+diner dungeon factory farm fortress garage garden greenhouse harbor hospital hotel hut igloo kingdom labyrinth library
+mansion market maze mill monastery mosque museum observatory palace pier playground restaurant ruins school shrine
+stadium stage station subway supermarket temple theater town treehouse tunnel university village zoo nightclub
+dancefloor rooftop alley house building skyline street road highway railway bridge
+artist athlete baker ballerina bride chef clown dancer detective diver doctor drummer explorer farmer firefighter
+fisherman gardener guitarist hunter juggler magician miner monk musician nurse painter pilot poet sailor scientist
+singer skater soldier surfer teacher warrior dj rapper boxer racer climber skier
+ambulance blimp bulldozer cab carriage convertible ferry firetruck glider jeep jet kayak limousine motorbike plane
+raft racecar spacecraft starship taxi train tram van
+eye hand heart lips mouth face skull bone brain tooth fist footprint fingerprint wing horn claw tail fang paw beard
+circle cube sphere spiral triangle hexagon ring vortex mandala fractal ribbon confetti fireworks sparkle glitter
+bubble explosion pixel kaleidoscope
+basketball baseball football frisbee golf hockey racket soccer surfboard tennis volleyball controller trophy
+man woman boy girl child children baby people person kid lady guy family couple crowd
+bird animal insect water phone window watch bow pearl drone gun mother father brother sister friend grandma grandpa
+soldier army queen
+""".split())
+
+# Abstract words from songs and speech -> something to draw
+PICTURES = {
+    "love": "heart", "lover": "two lovers", "lovers": "two lovers", "romance": "red roses", "passion": "red flames",
+    "desire": "red flames", "kiss": "red lips", "kisses": "red lips", "hug": "two figures hugging",
+    "heartbreak": "broken heart", "tears": "teardrop", "tear": "teardrop", "sadness": "rain clouds",
+    "sorrow": "rain clouds", "pain": "broken heart", "loneliness": "a lone tree", "happiness": "smiling sun",
+    "joy": "fireworks", "fun": "confetti", "party": "confetti", "celebration": "fireworks", "freedom": "flying bird",
+    "peace": "white dove", "war": "battlefield", "battle": "battlefield", "victory": "golden trophy",
+    "money": "golden coins", "cash": "golden coins", "dollar": "golden coins", "dollars": "golden coins",
+    "fame": "golden star", "glory": "golden crown", "power": "lightning", "energy": "lightning",
+    "magic": "magic sparkles", "spirit": "glowing spirit", "soul": "glowing spirit", "faith": "glowing candle",
+    "hope": "rising sun", "dream": "dreamy clouds", "dreams": "dreamy clouds", "nightmare": "dark shadows",
+    "fear": "dark shadows", "darkness": "dark shadows", "shadow": "dark shadow", "shadows": "dark shadows",
+    "light": "rays of light", "sunshine": "sun", "moonlight": "moon", "starlight": "stars",
+    "midnight": "starry night sky", "night": "starry night sky", "tonight": "starry night sky", "day": "sunny sky",
+    "morning": "sunrise", "evening": "sunset", "summer": "sunny beach", "winter": "snowy forest",
+    "autumn": "autumn leaves", "time": "clock", "eternity": "infinity symbol", "infinity": "infinity symbol",
+    "life": "tree of life", "death": "skull", "heaven": "golden clouds", "hell": "flames",
+    "paradise": "tropical island", "world": "planet earth", "music": "musical notes", "song": "musical notes",
+    "songs": "musical notes", "melody": "musical notes", "rhythm": "drum", "beat": "drum", "bass": "speaker",
+    "sound": "sound waves", "voice": "microphone", "noise": "sound waves", "memory": "old photograph",
+    "memories": "old photographs", "past": "old clock", "future": "futuristic city", "history": "ancient ruins",
+    "journey": "winding road", "adventure": "treasure map", "home": "cozy house", "family": "family portrait",
+    "friendship": "two hands", "truth": "shining light", "secret": "locked box", "secrets": "locked box",
+    "mystery": "foggy forest", "wonder": "starry sky", "beauty": "blooming rose", "wisdom": "owl",
+    "knowledge": "old books", "luck": "four leaf clover", "chance": "dice", "game": "dice", "games": "dice",
+    "crime": "police lights", "danger": "warning lights", "speed": "speeding car", "gravity": "falling apple",
+    "space": "galaxy", "chaos": "swirling storm", "madness": "swirling vortex", "revolution": "raised fist",
+    "rebellion": "raised fist", "empire": "ancient palace", "dance": "dancer", "heartbeat": "heart",
+    "storms": "storm", "skies": "sky", "summertime": "sunny beach", "christmas": "christmas tree",
+    "birthday": "birthday cake", "halloween": "jack o lantern", "wedding": "wedding cake", "holiday": "palm beach",
+    "vacation": "palm beach", "goodbye": "waving hand", "farewell": "waving hand", "welcome": "open door",
+    "sleep": "crescent moon", "dreaming": "dreamy clouds", "rain": "rain", "thunder": "thunder", "fire": "fire",
+    "smile": "smiling face", "smiles": "smiling faces", "god": "golden rays of light from the clouds",
+    "blood": "red liquid splash", "club": "nightclub", "police": "police lights", "fight": "boxing gloves",
+    "fighter": "boxer", "champion": "golden trophy", "champions": "golden trophy", "highway": "highway at night",
+    "lights": "neon lights", "wings": "angel wings", "gold": "gold bars",
+}
+
+# common in songs and little to draw on their own: a more particular thing in the same line wins
+GENERIC = set("""man woman boy girl child children baby people person kid lady guy family couple crowd face head hand
+eye eyes lips mouth heart body sky sun moon star stars fire water road street city town car house room door window bed
+phone light night day world time home life love animal mother father brother sister friend grandma grandpa""".split())
+
+# also verbs: they only count after an article or a describing word ("a bear"), or said alone ("bear")
+VERBISH = set("""bear duck fly bat ring watch rock match park train wave kiss dance fire rain light swing fall spring
+saw star shine cry smile rose bark roar seal drum ball box fan fence file pen pipe plant play record row ship sink
+slide spark spray stamp stick strike tank tie toast top trip trumpet whistle wind wing bowl bow lead pet brush comb
+cook dress drill hammer iron jam jet kick lock mask nail paddle paint pitch race rake ram rule sail sled ski skate
+storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hope love hug shoot shot fight
+""".split())
+DETERMINERS = set("""a an the my your his her its our their this that these those some every no one two three four
+five many few several each another""".split())
+
+# animal sounds and other noises said as words: Whisper writes "Woof!" or keeps "Wuff wuff" (German, untranslated)
+ONOMATOPOEIA = {
+    **dict.fromkeys(["woof", "woofwoof", "wuf", "wuff", "wau", "wauwau", "waff", "bark", "barking", "arf", "ruff",
+                     "yap"], "dog"),
+    **dict.fromkeys(["meow", "miaow", "miau", "mau", "miao", "purr", "schnurr"], "cat"),
+    **dict.fromkeys(["quack", "quak"], "duck"), **dict.fromkeys(["moo", "muh"], "cow"),
+    **dict.fromkeys(["oink", "grunz"], "pig"), **dict.fromkeys(["baa", "bah", "maeh"], "sheep"),
+    **dict.fromkeys(["tweet", "chirp", "cheep", "piep", "tschilp"], "bird"), "kikeriki": "rooster",
+    **dict.fromkeys(["neigh", "wieher"], "horse"), **dict.fromkeys(["roar", "grr", "grrr", "raar"], "lion"),
+    "ribbit": "frog", **dict.fromkeys(["buzz", "bzz", "bzzz", "summ"], "bee"), **dict.fromkeys(["hoot", "uhu"], "owl"),
+    **dict.fromkeys(["awoo", "auuu", "howl"], "wolf"), **dict.fromkeys(["hiss", "zisch"], "snake"),
+    "kuckuck": "cuckoo", "cuckoo": "cuckoo", **dict.fromkeys(["honk", "tuut"], "car"),
+    **dict.fromkeys(["boom", "bumm", "bang", "peng", "kaboom", "wumms"], "explosion"),
+    **dict.fromkeys(["choo", "tschu"], "steam train"), **dict.fromkeys(["ding", "dong", "bim", "bam"], "bell"),
+}
+
+# two words that are one thing (the second is often also a verb or a common word): read as one
+COMPOUNDS = {
+    "pirate ship": "pirate ship", "space ship": "spaceship", "rocket ship": "rocket", "star ship": "starship",
+    "war ship": "warship", "teddy bear": "teddy bear", "polar bear": "polar bear", "fire truck": "fire truck",
+    "fire engine": "fire truck", "fire dragon": "fire dragon", "ice cream": "ice cream", "hot dog": "hot dog",
+    "disco ball": "disco ball", "crystal ball": "crystal ball", "snow ball": "snowball", "fire ball": "fireball",
+    "sea horse": "seahorse", "star fish": "starfish", "jelly fish": "jellyfish", "sword fish": "swordfish",
+    "gold fish": "goldfish", "dragon fly": "dragonfly", "butter fly": "butterfly", "fire fly": "firefly",
+    "light house": "lighthouse", "tree house": "treehouse", "dog house": "doghouse", "snow man": "snowman",
+    "sun flower": "sunflower", "rain bow": "rainbow", "skate board": "skateboard", "sky scraper": "skyscraper",
+    "space station": "space station", "black hole": "black hole", "shooting star": "shooting star",
+    "rock star": "rock star", "pop star": "pop star", "movie star": "movie star", "christmas tree": "christmas tree",
+    "palm tree": "palm tree", "roller coaster": "roller coaster", "ferris wheel": "ferris wheel",
+    "hot air": "hot air balloon", "air balloon": "hot air balloon", "time machine": "time machine",
+    "magic carpet": "magic carpet", "treasure chest": "treasure chest", "treasure map": "treasure map",
+    "city lights": "city lights at night", "neon lights": "neon lights", "street lights": "street lights",
+    "disco lights": "disco lights", "race car": "race car", "sports car": "sports car", "police car": "police car",
+    "steam train": "steam train", "ghost train": "ghost train", "bullet train": "bullet train",
+    "war tank": "tank", "fish tank": "aquarium", "drum kit": "drum kit", "music box": "music box",
+    "juke box": "jukebox", "boom box": "boombox", "jack in the box": "jack in the box", "golden ring": "golden ring",
+    "wedding ring": "wedding ring", "boxing ring": "boxing ring", "fighter jet": "fighter jet",
+    "paper plane": "paper plane", "paper boat": "paper boat", "spider web": "spider web",
+    "killer whale": "orca", "blue whale": "blue whale", "great white": "great white shark",
+}
+DRAWABLE |= set(COMPOUNDS.values())
+
+# words after which a describing word says how something is, not which thing ('the stars are shining bright')
+COPULA = set("""is are was were be been being am seem seems seemed look looks looked feel feels felt become becomes
+became get gets got turn turns turned stay stays stayed keep keeps kept grow grows grew go goes went remain remains
+""".split())

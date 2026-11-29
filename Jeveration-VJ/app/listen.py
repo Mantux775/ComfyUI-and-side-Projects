@@ -15,6 +15,7 @@ does not come back with the next one. CLAP runs in fp16 without its text tower o
 from __future__ import annotations
 
 import difflib
+import math
 import re
 import threading
 import time
@@ -24,10 +25,13 @@ from pathlib import Path
 import numpy as np
 
 import models as modelfiles
-from german import GERMAN
+from german import GERMAN, german_adjective
+from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, ONOMATOPOEIA, PICTURES, STOP,
+                   VERBISH)
 
 RATE = 48000
 KEEP_S = 30
+SONG_STEP, SONG_WINDOW = 1.6, 4.0      # the song is read every 1.6 s, the last 4 s each time
 VAD_RATE = 16000
 
 # a sound label (what CLAP hears) -> the subject to draw
@@ -125,81 +129,8 @@ HALLUCINATED = {"thank you", "thanks", "thank you very much", "thanks for watchi
                 "um", "ah", "oh"}
 SUBTITLES = re.compile(r"subtitle|amara|copyright|www\.|\.com|transcri|translated by|untertitel|zdf|swr\b")
 # animal sounds and other noises said as words: Whisper writes "Woof!" or keeps "Wuff wuff" (German, untranslated)
-ONOMATOPOEIA = {
-    **dict.fromkeys(["woof", "woofwoof", "wuf", "wuff", "wau", "wauwau", "waff", "bark", "barking", "arf", "ruff",
-                     "yap"], "dog"),
-    **dict.fromkeys(["meow", "miaow", "miau", "mau", "miao", "purr", "schnurr"], "cat"),
-    **dict.fromkeys(["quack", "quak"], "duck"), **dict.fromkeys(["moo", "muh"], "cow"),
-    **dict.fromkeys(["oink", "grunz"], "pig"), **dict.fromkeys(["baa", "bah", "maeh"], "sheep"),
-    **dict.fromkeys(["tweet", "chirp", "cheep", "piep", "tschilp"], "bird"), "kikeriki": "rooster",
-    **dict.fromkeys(["neigh", "wieher"], "horse"), **dict.fromkeys(["roar", "grr", "grrr", "raar"], "lion"),
-    "ribbit": "frog", **dict.fromkeys(["buzz", "bzz", "bzzz", "summ"], "bee"), **dict.fromkeys(["hoot", "uhu"], "owl"),
-    **dict.fromkeys(["awoo", "auuu", "howl"], "wolf"), **dict.fromkeys(["hiss", "zisch"], "snake"),
-    "kuckuck": "cuckoo", "cuckoo": "cuckoo", **dict.fromkeys(["honk", "tuut"], "car"),
-    **dict.fromkeys(["boom", "bumm", "bang", "peng", "kaboom", "wumms"], "explosion"),
-    **dict.fromkeys(["choo", "tschu"], "steam train"), **dict.fromkeys(["ding", "dong", "bim", "bam"], "bell"),
-}
-STOP = set("""a an the and or but if then so to of in on at by for with from into onto over under up down out off
-again more most some any all each every no not only own same than too very just also is are was were be been being
-am do does did doing have has had having i me my we our you your he him his she her it its they them their this that
-these those what which who whom whose when where why how here there now yes yeah okay ok oh hey hello hi please thank
-thanks well like can could will would shall should may might must let get got go going come came see look say said
-one two three lot thing things something anything nothing everything really maybe quite much many little bit says tell
-tells told make makes made goes went give gives gave take takes took want wants know knows knew think thinks mean means
-need needs wanna gonna gotta feel feels felt believe remember forget try tried keep kept leave call called turn put
-show find found hold held live lived stay stop start wait talk ask bring work everybody somebody nobody anybody
-everyone someone anyone ever never always forever still yet though through about around away back inside outside
-without within because cause till until while today tomorrow yesterday bad good best better great nice fine sweet
-right wrong true real sure last first next other another enough way kind sort part side ooh whoa uh mm la na da
-ah ha hmm huh alright tonight's""".split())
-ADJECTIVES = set("""red blue green yellow orange purple violet pink black white golden gold silver grey gray brown big
-small giant tiny huge little old young new happy sad angry dark bright shiny crystal wooden metal frozen magic""".split())
 
-# What can be drawn. A sung or spoken line only becomes a subject through these (or a short call of one or two words):
-# "You know there's something I'm trying to do" gave "there's and i'm", and Jeveration drew letters from it.
-DRAWABLE = set("""
-dog cat bird fish horse cow pig sheep goat chicken rooster duck goose swan owl eagle hawk falcon parrot penguin flamingo
-peacock crow raven dove pigeon hummingbird bat butterfly moth bee wasp ant spider beetle ladybug dragonfly snail worm
-frog toad turtle tortoise snake lizard crocodile alligator dinosaur dragon whale dolphin shark octopus squid jellyfish
-crab lobster shrimp seahorse starfish seal walrus otter beaver squirrel rabbit bunny hare mouse rat hamster hedgehog fox
-wolf bear panda koala kangaroo monkey gorilla ape chimpanzee lion tiger leopard cheetah jaguar panther elephant giraffe
-zebra hippo rhino camel llama deer reindeer moose elk buffalo bison unicorn phoenix griffin pegasus mermaid kitten puppy
-calf lamb pony cuckoo
-tree forest jungle flower rose tulip sunflower lily daisy orchid lotus leaf leaves grass mushroom cactus palm bamboo
-vine seed garden mountain hill valley volcano canyon cliff cave desert island beach ocean sea lake river waterfall wave
-stream pond rock stone crystal diamond gem gold silver pearl sand shell ice snow snowflake glacier iceberg fire flame
-smoke lava cloud rain raindrop storm thunder lightning rainbow wind tornado hurricane fog mist sky sun moon star planet
-earth galaxy nebula comet meteor asteroid universe sunrise sunset aurora
-car truck bus train tram bicycle bike motorcycle scooter boat ship sailboat yacht submarine canoe airplane plane jet
-helicopter rocket spaceship ufo balloon tank tractor taxi ambulance firetruck sled skateboard
-house castle palace tower lighthouse bridge church temple pyramid city town village street road skyscraper building
-cabin tent barn windmill fountain door window gate wall stairs tunnel
-ball book candle lamp lantern bulb clock watch phone telephone computer robot camera television radio guitar piano drum
-violin trumpet saxophone flute harp microphone headphones speaker bell crown necklace key lock sword shield bow arrow
-axe hammer knife spoon fork cup mug glass bottle teapot kettle chair table bed sofa umbrella hat cap shoe boot dress
-shirt jacket coat glasses mirror flag map globe compass anchor wheel gear chain rope ladder box gift present toy doll
-teddy kite mask feather coin treasure paper letter envelope pencil brush paint scissors bag backpack basket bucket vase
-apple banana orange lemon cherry strawberry grape pineapple watermelon peach pear mango coconut carrot tomato potato
-corn pumpkin bread cake cookie pizza burger sandwich egg cheese chocolate candy icecream honey coffee tea milk wine
-beer soup donut pie cupcake lollipop popcorn
-man woman boy girl child baby king queen prince princess knight wizard witch pirate ninja samurai soldier astronaut
-doctor clown dancer singer angel ghost skeleton skull zombie vampire monster alien giant fairy elf dwarf heart eye hand
-face head mouth lips brain explosion fireworks portal orb
-""".split())
-# abstract words from songs and speech -> something to draw
-PICTURES = {
-    "love": "heart", "time": "clock", "night": "starry night sky", "tonight": "starry night sky", "dream": "dreamy clouds",
-    "life": "tree of life", "world": "planet earth", "money": "golden coins", "soul": "glowing spirit",
-    "heaven": "golden clouds", "hell": "flames", "party": "confetti", "music": "musical notes", "song": "musical notes",
-    "melody": "musical notes", "kiss": "red lips", "tears": "teardrop", "smile": "smiling face",
-    "freedom": "flying bird", "peace": "white dove", "hope": "rising sun", "light": "rays of light",
-    "darkness": "dark shadows", "summer": "sunny beach", "winter": "snowy forest", "spring": "blossoms",
-    "autumn": "autumn leaves", "christmas": "christmas tree", "birthday": "birthday cake", "war": "battlefield",
-    "power": "lightning", "energy": "lightning", "magic": "magic sparkles", "dance": "dancer", "home": "cozy house",
-    "heartbeat": "heart", "sunshine": "sun", "moonlight": "moon", "starlight": "stars", "midnight": "starry night sky",
-    "rhythm": "drum", "beat": "drum", "bass": "speaker", "space": "galaxy",
-}
-
+# ---------------------------------------------------------------- from heard words to the one thing to draw
 
 def _drawable(w: str) -> str:
     """the thing to draw for a word, or "" (plurals count: 'rockets', 'stars', 'butterflies'); English first, then a
@@ -218,59 +149,284 @@ def _drawable(w: str) -> str:
     return GERMAN.get(w, "")
 
 
+def _adjective(w: str) -> str:
+    return w if w in ADJECTIVES else german_adjective(w)
+
+
+def _soundex(w: str) -> str:
+    """the English sound key: 'rocket' and 'rakita' are both R230"""
+    codes = {**dict.fromkeys("bfpv", "1"), **dict.fromkeys("cgjkqsxz", "2"), **dict.fromkeys("dt", "3"), "l": "4",
+             **dict.fromkeys("mn", "5"), "r": "6"}
+    if not w:
+        return ""
+    out, last = w[0].upper(), codes.get(w[0], "")
+    for ch in w[1:]:
+        c = codes.get(ch, "")
+        if c and c != last:
+            out += c
+        if ch not in "hw":
+            last = c
+    return (out + "000")[:4]
+
+
+def _koelner(w: str) -> str:
+    """the German sound key (Kölner Phonetik): 'rakete' and 'rakita' are both 742"""
+    out = []
+    for i, ch in enumerate(w):
+        prev = w[i - 1] if i else ""
+        nxt = w[i + 1] if i + 1 < len(w) else ""
+        if ch in "aeijouy":
+            c = "0"
+        elif ch == "b":
+            c = "1"
+        elif ch == "p":
+            c = "3" if nxt == "h" else "1"
+        elif ch in "dt":
+            c = "8" if nxt in "csz" else "2"
+        elif ch in "fvw":
+            c = "3"
+        elif ch in "gkq":
+            c = "4"
+        elif ch == "c":
+            if i == 0:
+                c = "4" if nxt in "ahkloqrux" else "8"
+            else:
+                c = "8" if prev in "sz" else ("4" if nxt in "ahkoqux" else "8")
+        elif ch == "x":
+            c = "8" if prev in "ckq" else "48"
+        elif ch == "l":
+            c = "5"
+        elif ch in "mn":
+            c = "6"
+        elif ch == "r":
+            c = "7"
+        elif ch in "sz":
+            c = "8"
+        else:
+            c = ""
+        out.append(c)
+    res = ""
+    for ch in "".join(out):
+        if not res or ch != res[-1]:
+            res += ch
+    return res[:1] + res[1:].replace("0", "")
+
+
 VOCAB = sorted(DRAWABLE | set(PICTURES) | set(GERMAN))
+_ABSTRACT = set(PICTURES.values())      # what abstract words become ('tonight' -> starry night sky)
+_SOUNDEX, _KOELNER = {}, {}
+for _w in DRAWABLE | set(PICTURES):
+    if len(_w) > 2 and " " not in _w:
+        _SOUNDEX.setdefault(_soundex(_w), []).append(_w)
+for _w in set(GERMAN) | DRAWABLE | set(PICTURES):
+    if len(_w) > 2 and " " not in _w:
+        _KOELNER.setdefault(_koelner(_w), []).append(_w)
 
 
-def clean_text(text: str) -> str:
-    """lower case, umlauts as ae/oe/ue/ss, only letters and apostrophes"""
+def _guess(words: list[str]) -> str:
+    """a misheard known word of a short call: similar spellings and similar sounds vote by what they mean; sound counts
+    a little more, since mishearing keeps the sound ('hunt' is mostly a misheard Hund, not a hut; 'rakita' a rocket).
+    Three letters say little about the sound ('fly' became 'foal'): then only a close spelling counts ('kat' is a cat)."""
+    for w in reversed(words):
+        votes = {}
+        for m in difflib.get_close_matches(w, VOCAB, n=3, cutoff=0.8):
+            meaning = _drawable(m)
+            votes[meaning] = votes.get(meaning, 0.0) + difflib.SequenceMatcher(None, w, m).ratio()
+        need = 0.66 if len(w) < 4 else 0.45
+        for c in set(_SOUNDEX.get(_soundex(w), []) + _KOELNER.get(_koelner(w), [])):
+            r = difflib.SequenceMatcher(None, w, c).ratio()
+            if r >= need:
+                meaning = _drawable(c)
+                votes[meaning] = votes.get(meaning, 0.0) + r + 0.15 + (0.05 if c in DRAWABLE else 0.0)
+        if votes and max(votes.values()) >= 0.6:
+            return max(votes, key=votes.get)
+    return ""
+
+
+def clean_text(text: str, marks: bool = False) -> str:
+    """lower case, umlauts as ae/oe/ue/ss, only letters and apostrophes; with marks the ends of sentences and clauses
+    stay as ' . ', so a describing word never reaches over them ('shining bright. Pirate ship')"""
     t = text.lower()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         t = t.replace(a, b)
-    return " ".join(re.sub(r"[^a-z' ]", " ", t).split())
+    if marks:
+        t = re.sub(r"[.,!?;:]+", " . ", t)
+    return " ".join(re.sub(r"[^a-z'. ]" if marks else r"[^a-z' ]", " ", t).split())
 
 
-def subject_from(text: str, strict: bool = False, animals: bool = True) -> str:
-    """'look there is a big red rocket flying over the town' -> 'big red rocket and town': up to three things that can
-    be drawn, colour and size words stay with the thing after them; 'woof' is a dog, 'love' a heart. Words that are not
-    known as things only count in a short call of one or two words ('toaster'): from a long sung line they are mostly
-    no thing at all; a misheard one is looked up by similarity ('rackete' is a rocket). strict: only known things (for
-    words sung in the music, where Whisper mishears a lot). animals=False: 'woof', 'meow' and the like are not heard at
-    all (sounds are off; in music Whisper heard them where there were none)."""
-    words = re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower())
+def _compounds(words: list[str]) -> list[str]:
+    """two words that are one thing become one ('pirate ship', 'teddy bears', 'space ship' is a spaceship)"""
+    out, i = [], 0
+    while i < len(words):
+        if i + 1 < len(words):
+            pair = f"{words[i]} {words[i + 1]}"
+            if pair in COMPOUNDS:
+                out.append(COMPOUNDS[pair])
+                i += 2
+                continue
+            if pair.endswith("s") and pair[:-1] in COMPOUNDS:
+                out.append(COMPOUNDS[pair[:-1]] + "s")
+                i += 2
+                continue
+        out.append(words[i])
+        i += 1
+    return out
+
+
+def _key(noun: str) -> str:
+    """the singular a thing is counted by: 'ninjas' and 'ninja' are one thing, 'stars' is as common as 'star'"""
+    for cut, add in (("ies", "y"), ("ves", "f"), ("es", ""), ("s", "")):
+        if noun.endswith(cut) and noun[: -len(cut)] + add in DRAWABLE:
+            return noun[: -len(cut)] + add
+    return noun
+
+
+def _specific(key: str) -> bool:
+    """a particular thing ('ninja', 'dragon'), not a common one ('girl', 'sky') or the picture of an abstract word"""
+    return key not in GENERIC and key not in _ABSTRACT
+
+
+def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tuple[str, float, str, int]]:
+    """the things of a line that can be drawn, each with a score: (phrase, score, key, times), key is the thing in
+    the singular and times how often it came in the line. Concrete things score above abstract ones ('love' is a
+    heart), particular ones above common ones ('ninja' above 'girl'), described ones a bit more ('red dragon').
+    Words that are also verbs ('bear', 'fly') only count after an article or a describing word, or said alone.
+    A short call of one or two words may also be a misheard or unknown word."""
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?|\.", text.lower())
     words = [ONOMATOPOEIA.get(w, w) for w in words] if animals else [w for w in words if w not in ONOMATOPOEIA]
-    content = [w for w in words if w not in STOP and "'" not in w]
-    things, unknown, pending = [], [], []
-    prev_noun = False                # two things in a row are one: fire truck, teddy bear, palm tree
-    for w in words:
-        if "'" in w:                 # there's, i'm, don't
-            pending, prev_noun = [], False
+    words = _compounds(words)
+    content = [w for w in words if w not in STOP and "'" not in w and w != "."]
+    short = len(content) <= 2          # a short call: an unknown or misheard word may count
+    alone = len({w for w in words if w != "."}) == 1     # said alone, a word that is also a verb is the thing ('Bear!')
+    out, unknown, pending, times = [], [], [], {}
+    prev_direct, prev, saying = False, "", False
+    for i, w in enumerate(words):
+        after_is = prev in COPULA or prev.endswith(("'re", "'s", "'m"))
+        nxt = words[i + 1] if i + 1 < len(words) else "."
+        if "'" in w or w == ".":     # there's, i'm, don't; the end of a sentence
+            pending, prev_direct, prev = [], False, w
+            saying = w.endswith(("'re", "'s", "'m"))
             continue
-        if w in ADJECTIVES:
-            pending.append(w)
-            prev_noun = False
+        adj = _adjective(w)
+        if adj and (w in PICTURES or w in DRAWABLE) and (nxt == "." or nxt in STOP):
+            adj = ""                 # nothing follows: 'Gold!', 'Crystal!' are the thing itself
+        if adj:
+            saying = saying or prev in COPULA          # 'the stars are shining bright': how they are, not which
+            if not saying:
+                pending.append(adj)
+            prev_direct, prev = False, w
             continue
-        noun = _drawable(w)
-        if noun and prev_noun and not pending and w not in PICTURES and things and not things[-1].endswith(noun):
-            things[-1] = f"{things[-1]} {noun}"
+        saying = False
+        noun = known = _drawable(w)
+        if noun and w in VERBISH and not (prev in DETERMINERS or pending or alone):
+            noun = ""                # 'I can't bear', 'fly away'
+        key = _key(noun)
+        direct = bool(noun) and noun == w and _specific(key)     # the word itself, a particular thing
+        if noun:
+            times[key] = times.get(key, 0) + 1
+        if direct and prev_direct and not pending and out and " " not in out[-1][0] and out[-1][2] != key:
+            phrase, score, _ = out[-1]
+            out[-1] = (f"{phrase} {noun}", score + 0.2, key)        # two things in a row are one: pirate ship
         elif noun:
-            thing = " ".join(pending + [noun])
-            if thing not in things:
-                things.append(thing)
-        elif w not in STOP and len(w) > 2 and not (len(w) > 5 and w.endswith(("ing", "ed", "ly"))):
+            phrase = " ".join(pending + [noun])
+            score = 1.2 if w in PICTURES else 2.0
+            if key in GENERIC or w in GENERIC:
+                score -= 0.8
+            if pending:
+                score += 0.3
+            score += min(0.4, 0.04 * max(0, len(noun.split()[-1]) - 4))
+            if all(o[0] != phrase for o in out):
+                out.append((phrase, score, key))
+        elif (not known and w not in STOP and len(w) > 2 and not after_is      # 'you're beautiful' is not a thing
+              and not (len(w) > 5 and w.endswith(("ing", "ed", "ly")))):
             unknown.append(" ".join(pending + [w]))
-        prev_noun = bool(noun) and w not in PICTURES
-        pending = []
-    if not things and not strict and len(content) <= 2 and unknown:
-        near = [difflib.get_close_matches(w, VOCAB, n=1, cutoff=0.8) for w in content]
-        found = [_drawable(m[0]) for m in near if m]
-        # a short call: a misheard known word, else the words as said ('vacuum cleaner' stays one thing)
-        things = [found[-1]] if found else [" ".join(unknown)]
-    things = things[-3:]
-    if not things:
+        prev_direct, prev, pending = direct, w, []
+    if not out and not strict and short and unknown:
+        found = _guess([w for w in content if not _adjective(w)])
+        phrase = found or " ".join(unknown)      # a short call: 'vacuum cleaner' stays one thing
+        return [(phrase, 1.5, phrase, 1)]
+    return [(phrase, score, key, times.get(key, 1)) for phrase, score, key in out]
+
+
+class Recent:
+    """what was sung lately, halving every 30 s: what the chorus repeats is what the song is about; and what the
+    reading before had, so the thing just sung can be told from the one still in the overlapping window"""
+
+    def __init__(self, half_life: float = 30.0, per_reading: float = 1.0):
+        # per_reading: how much one reading counts; the song is read in overlapping windows, so each sung word is in
+        # several readings (window / step of them)
+        self.half_life, self.per_reading, self.seen, self.last = half_life, per_reading, {}, set()
+
+    def _count(self, key: str, now: float) -> float:
+        c, t = self.seen.get(key, (0.0, now))
+        return c * 0.5 ** ((now - t) / self.half_life)
+
+    def add(self, key: str, now: float, weight: float = 1.0) -> None:
+        self.seen[key] = (self._count(key, now) + weight, now)
+        if len(self.seen) > 300:     # a long evening: forget what has faded
+            self.seen = {k: v for k, v in self.seen.items() if self._count(k, now) > 0.1}
+
+    def fresh(self, keys: set) -> set:
+        """the things of this reading that the reading before did not have: just sung"""
+        new, self.last = keys - self.last, keys
+        return new
+
+    def bonus(self, key: str, now: float) -> float:
+        return math.log2(1.0 + self._count(key, now))
+
+    def theme(self, now: float) -> str:
+        """the particular thing sung most often lately (twice within about 15 s, or more), or "" """
+        best, most = "", 1.5
+        for key in self.seen:
+            n = self._count(key, now)
+            if n >= most and _specific(key):
+                best, most = key, n
+        return best
+
+
+def subject_from(text: str, strict: bool = False, animals: bool = True, recent: Recent | None = None,
+                 now: float | None = None) -> str:
+    """the one thing to draw for a line, or "".
+    Speech: the highest score, the thing named first a little ahead.
+    Song (recent given): among the particular things the one just sung wins (not yet in the reading before; the
+    song is read in overlapping windows), then the one sung more often; a line with only common things ('girl',
+    'fire', 'tonight') keeps the song's theme, the particular thing sung most often lately ('ninja')."""
+    c = candidates(text, strict, animals)
+    if not c:
         return ""
-    if len(things) == 1:
-        return things[0]
-    return ", ".join(things[:-1]) + " and " + things[-1]
+    if recent is None:
+        return max(enumerate(c), key=lambda x: x[1][1] + (0.2 if x[0] == 0 else 0.0))[1][0]
+    now = time.time() if now is None else now
+    keys = {key: n for _, _, key, n in c}
+    new = recent.fresh(set(keys))
+    for key, n in keys.items():
+        recent.add(key, now, recent.per_reading * n)
+    specific = [x for x in c if _specific(x[2])]
+    if specific:
+        return max(specific, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) + 0.6 * recent.bonus(x[2], now))[0]
+    theme = recent.theme(now)
+    if theme:
+        return theme
+    return max(c, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) + 0.6 * recent.bonus(x[2], now))[0]
+
+
+def _drowned(ring: "Ring", win: np.ndarray, start: int, s0: int, s1: int) -> bool:
+    """True when what Silero took for speech is not clearly louder than the sound in the 1.5 s before it: then the
+    microphone only hears music or noise from the room, nobody calling a word (a German rave from the speakers gave
+    'Street.'). The loudest part of the call against the quiet part before it, in 50 ms steps."""
+    utt = win[s0 * 3: s1 * 3]
+    bg, _ = ring.since(start + s0 * 3 - int(1.5 * RATE))    # from 1.5 s before the call up to now
+    bg = bg[: int(1.4 * RATE)]
+    if len(utt) < RATE // 10 or len(bg) < RATE // 2:
+        return False
+    step = RATE // 20
+
+    def levels(x):
+        n = len(x) // step
+        return np.sqrt(np.mean(np.square(x[: n * step].reshape(n, step), dtype=np.float64), axis=1))
+
+    floor = float(np.percentile(levels(bg), 30))
+    return floor > 0.002 and float(np.percentile(levels(utt), 80)) < 3.0 * floor
 
 
 def to16k(x: np.ndarray) -> np.ndarray:
@@ -333,6 +489,9 @@ class Ears:
         self.beat_at = 0.0           # the last beat of the music (set by the engine): no noise events while it plays
         self.wanted = {"voice": False, "sounds": True, "music": False, "lyrics": False}
         self._genre_p = None         # smoothed probabilities of the music families
+        self._song = Recent(per_reading=SONG_STEP / SONG_WINDOW)     # things sung lately
+        self._song_lang = (None, 0.0)                                 # the song's language and when it was found
+        self._sung = []              # (time, words) of the last readings of the song
         self._whisper = None
         self._clap = None
         self._whisper_lock, self._clap_lock = threading.Lock(), threading.Lock()
@@ -469,7 +628,19 @@ class Ears:
         if not clean or clean in HALLUCINATED or SUBTITLES.search(text.lower()):
             return
         now = time.time()
-        phrase = subject_from(clean, strict=source == "music", animals=self.wanted["sounds"])
+        marked = clean_text(text, marks=True)
+        if source == "music":
+            self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, set(clean.split()))]
+            self._set(sung_at=now)
+        elif self._sung and any(set(clean.split()) & words - STOP for t, words in self._sung):
+            # the microphone heard the song (it was in the system sound a moment ago): not the user's own word
+            with self.lock:
+                self.state["raw"][source] = "(" + text[:110] + ")"
+            return
+        if source == "music":
+            phrase = subject_from(marked, strict=True, animals=self.wanted["sounds"], recent=self._song, now=now)
+        else:
+            phrase = subject_from(marked, animals=self.wanted["sounds"])
         if source == "voice":
             self._set(heard=text, speech_at=now)
             if phrase:   # also the same word again: it comes back when the music had taken over in between
@@ -506,21 +677,32 @@ class Ears:
         ended = len(a16) - s1 >= 0.3 * VAD_RATE
         if not ended and (s1 - s0 < 1.5 * VAD_RATE or time.time() - k["partial_at"] < partial_every):
             return None
-        pad = int(0.15 * VAD_RATE)
+        if ring is self.voice and _drowned(ring, win, start, s0, s1):
+            # the microphone hears the music from the speakers: what Silero takes for speech there is not louder than
+            # the sound before it, so it is nobody talking to the picture
+            k["done"] = start + min(len(a16), s1) * 3
+            k["drowned"] = k.get("drowned", 0) + 1
+            return None
+        # a short call from the microphone (a word or two) is read more carefully: beam search and more quiet around
+        # it; long ones and singing stay fast. No list of likely words as a hint: on unclear sound Whisper wrote
+        # the first of them ('Dragon.') again and again.
+        call = ring is self.voice and s1 - s0 < 2.0 * VAD_RATE
+        pad = int((0.35 if call else 0.15) * VAD_RATE)
         clip = a16[max(0, s0 - pad): s1 + pad]
+        opts = {"beam_size": 5} if call else {"beam_size": 1}
         t = time.perf_counter()
         lang = self._language(model, clip)
-        segs, info = model.transcribe(clip, task="translate", language=lang, beam_size=1, vad_filter=False,
-                                      without_timestamps=True, condition_on_previous_text=False)
-        text = " ".join(x.text.strip() for x in segs).strip()
+        segs, info = model.transcribe(clip, task="translate", language=lang, vad_filter=False,
+                                      without_timestamps=True, condition_on_previous_text=False, **opts)
+        text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
         if (ring is self.voice and self.lang is None and len(clip) < 2.5 * VAD_RATE
-                and not subject_from(clean_text(text), strict=True, animals=self.wanted["sounds"])):
+                and not subject_from(clean_text(text, True), strict=True, animals=self.wanted["sounds"])):
             # a short call that gave no thing: English first, then German, so try the other one
             other = "de" if lang == "en" else "en"
-            segs, _ = model.transcribe(clip, task="translate", language=other, beam_size=1, vad_filter=False,
-                                       without_timestamps=True, condition_on_previous_text=False)
-            again = " ".join(x.text.strip() for x in segs).strip()
-            if subject_from(clean_text(again), strict=True, animals=self.wanted["sounds"]):
+            segs, _ = model.transcribe(clip, task="translate", language=other, vad_filter=False,
+                                       without_timestamps=True, condition_on_previous_text=False, **opts)
+            again = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
+            if subject_from(clean_text(again, True), strict=True, animals=self.wanted["sounds"]):
                 text, lang = again, other
         k["read"] += 1
         self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)
@@ -532,12 +714,13 @@ class Ears:
 
     def _read_song(self, model, k: dict):
         """words sung in the system audio: Silero hears speech, not singing over a band (it opened for 4 % of the
-        checks), so Whisper reads the last 5 s every 2.5 s; parts Whisper itself takes for no speech are dropped, and
-        only known things that can be drawn count (strict, in _heard)"""
+        checks), so Whisper reads the last SONG_WINDOW seconds every SONG_STEP; parts Whisper itself takes for no
+        speech are dropped, and only known things that can be drawn count (strict, in _heard). A song keeps its
+        language: it is found again only every 20 s, which saves Whisper one pass on every reading."""
         now = time.time()
-        if now - k["partial_at"] < 2.5:
+        if now - k["partial_at"] < SONG_STEP:
             return None
-        win, _ = self.music.since(self.music.pos - 5 * RATE)
+        win, _ = self.music.since(self.music.pos - int(SONG_WINDOW * RATE))
         if len(win) < 2 * RATE:
             return None
         peak = float(np.abs(win).max())
@@ -546,7 +729,10 @@ class Ears:
         k["partial_at"] = now
         a16 = to16k(win) * min(0.5 / peak, 30.0)
         t = time.perf_counter()
-        lang = self._language(model, a16)
+        lang, found = self._song_lang
+        if lang is None or now - found > 20.0 or self.lang:
+            lang = self._language(model, a16)
+            self._song_lang = (lang, now)
         segs, info = model.transcribe(a16, task="translate", language=lang, beam_size=1, vad_filter=False,
                                       without_timestamps=True, condition_on_previous_text=False)
         text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
@@ -559,7 +745,7 @@ class Ears:
 
         vad = VadOptions(threshold=0.45, min_speech_duration_ms=120, min_silence_duration_ms=250, speech_pad_ms=100)
         # the microphone every 0.2 s; the music (singing) less often, a song is read every 2 s at most
-        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.6, 2.0)]
+        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.3, 2.0)]
         keep = {name: {"checked": 0, "done": 0, "partial_at": 0.0, "next": 0.0, "vad": 0, "hits": 0, "read": 0}
                 for name, *_ in inputs}
         with self.lock:

@@ -224,6 +224,10 @@
       <option value="2" data-de="Oben und unten" data-en="Top and bottom"></option>
       <option value="3" data-de="Vierfach" data-en="Four ways"></option>
     </select></label>
+    <label class="f wide"><span data-de="Mehrfach" data-en="Multiples"></span> <select id="copies">
+      <option value="0" data-de="Aus" data-en="Off"></option><option value="2">2</option><option value="3">3</option>
+      <option value="4">4</option><option value="6">6</option><option value="15" data-de="Collage" data-en="Collage"></option>
+    </select></label>
   </details>
 
   <details class="sec">
@@ -262,15 +266,16 @@ const $ = (id) => document.getElementById(id)
 // ------------------------------------------------------------------ animation sets (common VJ looks)
 // the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
 const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
-  'trails', 'tunnel', 'kaleido', 'mirror']
+  'trails', 'tunnel', 'kaleido', 'mirror', 'copies']
+const WHOLE = ['kaleido', 'mirror', 'copies']   // chosen from a list, they switch, not glide
 // only the strongest sets, in which the object stays the star; kaleidoscope
 // and mirror turn objects into patterns, they are only in the effects, by hand
 const PRESETS = {
-  pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, split: 0.35, warp: 0.25, drift: 0.2 },
+  pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, warp: 0.25, drift: 0.2 },
   tunnel: { name: 'Tunnel', trails: 0.88, tunnel: 0.75, spin: 0.3, zoom: 0.5, warp: 0.2, pulse: 0.3 },
   float: { name: t('Schweben', 'Float'), drift: 0.8, sway: 0.35, warp: 0.35, zoom: 0.25, trails: 0.3, hue: 0.1 },
-  strobe: { name: t('Stroboskop', 'Strobe'), flash: 1.0, invert: 0.35, zoom: 0.8, shake: 0.4, split: 0.4 },
-  glitch: { name: 'Glitch', glitch: 0.8, split: 1.0, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3 },
+  strobe: { name: t('Stroboskop', 'Strobe'), flash: 0.65, invert: 0.25, zoom: 0.8, shake: 0.4, split: 0.2 },
+  glitch: { name: 'Glitch', glitch: 0.6, split: 0.6, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3 },
   liquid: { name: t('Flüssig', 'Liquid'), warp: 0.8, trails: 0.55, hue: 0.3, sway: 0.4, drift: 0.35, pulse: 0.3 },
 }
 const AN = {}                       // the current values, gliding towards the chosen set
@@ -285,8 +290,8 @@ const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, 
   paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, gravity: 0.8, demo: true, micOn: true, mic: '', sysOn: true,
   sysdev: '', hud: false, lang: 'auto', preset: 'auto',
   // the own mix (preset "custom")
-  spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.35,
-  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0 }
+  spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.15,
+  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0 }
 const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
 let S = { ...DEF }
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch (e) { /* defaults */ }
@@ -340,6 +345,18 @@ function nextAutoSet () {
   chooseSet(keys[Math.floor(Math.random() * keys.length)])
   animBeats = 0
   animNext = 16 + Math.floor(Math.random() * 17)
+  // now and then the subject comes several times, in a row or a grid, as a collage of the last pictures or as a
+  // kaleidoscope; shorter than a set
+  if (Math.random() < 0.35) {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)], r = Math.random()
+    if (r < 0.4) animTarget.copies = pick([2, 3, 4, 6])
+    else if (r < 0.7) animTarget.copies = 15
+    else animTarget.kaleido = pick([3, 4, 6])
+    animNext = 8 + Math.floor(Math.random() * 9)
+    showAnim(animTarget)
+    $('preset-now').textContent += ' + ' + (animTarget.copies === 15 ? 'Collage'
+      : animTarget.copies ? t('mehrfach', 'multiples') + ' ×' + animTarget.copies : t('Kaleidoskop', 'kaleidoscope'))
+  }
 }
 function applyPreset () {
   if (S.preset === 'auto') nextAutoSet()
@@ -354,7 +371,7 @@ function animStep (dt, beat, now) {
   const k = Math.min(1, dt * 1.8)                    // glide over about half a second
   for (const key of ANIM) {
     const target = animTarget[key] || 0
-    if (key === 'kaleido' || key === 'mirror' || AN[key] === undefined) AN[key] = target
+    if (WHOLE.includes(key) || AN[key] === undefined) AN[key] = target
     else AN[key] += (target - AN[key]) * k
   }
 }
@@ -365,9 +382,10 @@ function randomize () {
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
   Object.assign(S, {
     spin: some(0.5, -1, 1), sway: some(0.6, 0.1, 0.7), drift: some(0.6, 0.2, 0.9), warp: r(0, 1.2), pulse: some(0.6, 0.3, 1),
-    zoom: r(0.1, 1.1), shake: some(0.4, 0.2, 0.8), flash: some(0.6, 0.1, 0.8), invert: some(0.15, 0.2, 0.5),
-    split: some(0.6, 0.2, 1.2), glitch: some(0.25, 0.3, 0.9), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
-    trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0 })
+    zoom: r(0.1, 1.1), shake: some(0.4, 0.2, 0.8), flash: some(0.6, 0.1, 0.65), invert: some(0.15, 0.2, 0.5),
+    split: some(0.35, 0.1, 0.8), glitch: some(0.2, 0.3, 0.8), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
+    trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0,
+    copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0 })
   S.preset = 'custom'
   $('preset').value = 'custom'
   save()
@@ -427,7 +445,7 @@ function bind () {
   }
   // an effect changed by hand: the own mix, starting from what is shown
   for (const id of ANIM) {
-    $(id).addEventListener(id === 'kaleido' || id === 'mirror' ? 'change' : 'input', () => {
+    $(id).addEventListener(WHOLE.includes(id) ? 'change' : 'input', () => {
       if (S.preset !== 'custom') {
         for (const k of ANIM) S[k] = animTarget[k] || 0
         S.preset = 'custom'
@@ -755,7 +773,8 @@ uniform sampler2D uA, uB, uPrev;
 uniform vec2 uRes, uOffset;
 uniform float uTime, uMix, uBass, uMid, uTreble, uEnergy, uBeat, uHue;
 uniform float uWarp, uAngle, uZoom, uKaleido, uSplit, uFlash, uKey, uTrail, uScale, uHas;
-uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel;
+uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel, uCopies, uSlots;
+uniform sampler2D uAtlas;
 uniform int uBg;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -795,6 +814,15 @@ vec4 tex4(vec2 uv) { return mix(texture(uA, uv), texture(uB, uv), uMix); }
 vec4 subject(vec2 p) {
   if (uHas < 0.5) return vec4(0.0);
   vec2 q = p - uOffset;
+  // the subject several times (uCopies 2, 3, 4 or 6): in a row or a grid, each upright and bobbing a little
+  if (uCopies > 1.5) {
+    vec2 grid = uCopies > 3.5 ? vec2(uCopies > 4.5 ? 3.0 : 2.0, 2.0) : vec2(uCopies, 1.0);
+    vec2 gap = vec2(grid.x > 2.5 ? 0.58 : (grid.y > 1.5 ? 0.84 : 0.88), 0.49);
+    vec2 cell = clamp(floor(q / gap + grid * 0.5), vec2(0.0), grid - 1.0);
+    vec2 c = (cell - (grid - 1.0) * 0.5) * gap;
+    c.y += 0.02 * sin(uTime * 2.0 + cell.x * 1.7 + cell.y * 2.3);
+    q = (q - c) / (uCopies > 3.5 ? 0.48 : (uCopies > 2.5 ? 0.58 : 0.75));
+  }
   if (uMirror > 2.5) q = abs(q); else if (uMirror > 1.5) q.y = abs(q.y); else if (uMirror > 0.5) q.x = abs(q.x);
   if (uKaleido > 0.5) { float seg = 6.28318 / uKaleido, a = atan(q.y, q.x), r = length(q);
     a = mod(a, seg); a = abs(a - seg * 0.5); q = r * vec2(cos(a), sin(a)); }
@@ -806,13 +834,13 @@ vec4 subject(vec2 p) {
   uv.y = 1.0 - uv.y;
   if (uGlitch > 0.0) {   // slices jump sideways, more on the beat
     float sl = floor(uv.y * 26.0), r = h(vec2(sl, floor(uTime * 8.0)));
-    uv.x += step(0.75, r) * (r - 0.875) * uGlitch * (0.15 + 0.85 * uBeat) * 0.6;
+    uv.x += step(0.75, r) * (r - 0.875) * uGlitch * (0.03 + 0.97 * uBeat * uBeat) * 0.6;
   }
   if (uPixel > 0.0) { float cells = mix(512.0, 36.0, uPixel * (0.3 + 0.7 * uBeat)); uv = (floor(uv * cells) + 0.5) / cells; }
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
   vec4 t4 = tex4(uv);
   vec3 c = t4.rgb;
-  if (uSplit > 0.0) { float d = uSplit * 0.008 * (0.25 + uBeat + uTreble * 0.5);
+  if (uSplit > 0.0) { float d = uSplit * 0.008 * (0.05 + uBeat * uBeat + uTreble * 0.3);
     c.r = tex2(uv + vec2(d, 0.0)).r; c.b = tex2(uv - vec2(d, 0.0)).b; }
   if (uHueShift > 0.0) c = clamp(hueRot(c, uHueShift * (uTime * 0.5 + uBeat * 1.2)), 0.0, 1.0);
   vec2 e = smoothstep(0.0, 0.07, uv) * smoothstep(0.0, 0.07, 1.0 - uv);
@@ -820,16 +848,38 @@ vec4 subject(vec2 p) {
   float a = uKey > 0.5 ? t4.a : 1.0;
   return vec4(c, a * e.x * e.y);
 }
+// collage (uCopies 15): a 5 x 3 chessboard of the last pictures; each square fades in and out on its own, the two
+// colours of the board take turns, and a square shows another picture each time it comes back
+vec4 collage(vec2 p) {
+  if (uSlots < 0.5) return vec4(0.0);
+  vec2 cells = vec2(5.0, 3.0), size = vec2(uRes.x / uRes.y / cells.x, 1.0 / cells.y);
+  vec2 g = (p - 0.5 * uOffset) / size + cells * 0.5, id = floor(g);
+  if (id.x < 0.0 || id.y < 0.0 || id.x > cells.x - 1.0 || id.y > cells.y - 1.0) return vec4(0.0);
+  float r = h(id + 0.37);
+  float t = uTime / 3.2 + mod(id.x + id.y, 2.0) * 0.5 + r * 0.3;
+  float ph = fract(t), vis = smoothstep(0.0, 0.15, ph) * smoothstep(0.62, 0.47, ph);
+  if (vis <= 0.0) return vec4(0.0);
+  float slot = mod(floor(t) * 3.0 + floor(r * 8.0), uSlots);
+  vec2 uv = (fract(g) - 0.5) * size / size.y / (0.9 * (1.0 + 0.06 * uBeat)) + 0.5;
+  uv.y = 1.0 - uv.y;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  vec4 t4 = texture(uAtlas, (vec2(mod(slot, 4.0), floor(slot / 4.0)) + clamp(uv, 0.003, 0.997)) / vec2(4.0, 2.0));
+  return vec4(t4.rgb, (uKey > 0.5 ? t4.a : 1.0) * vis);
+}
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
   vec3 col = background(p);
-  vec4 s = subject(p);
+  vec4 s = uCopies > 9.5 ? collage(p) : subject(p);
   col = mix(col, s.rgb, s.a);
   // the last frame, a little smaller and turned: trails, and with uTunnel a flight into the picture
   if (uTrail > 0.0) { vec2 c0 = v - 0.5; c0 = rot(0.004 + 0.03 * uTunnel) * c0 * (0.985 - 0.06 * uTunnel);
     col = max(col, texture(uPrev, c0 + 0.5).rgb * uTrail); }
-  col += uFlash * uBeat * 0.55 * (0.6 + 0.4 * pal(uHue + 0.1));
-  if (uInvert > 0.0) col = mix(col, vec3(1.0) - col, step(0.55, uBeat) * uInvert);
+  // the beat lights up the subject, short, and tints the picture a little in the palette colour; a white flash over
+  // the whole picture only when "Flash on beat" is turned up past 0.7 by hand (the sets stay below)
+  float fl = uFlash * uBeat * uBeat;
+  col += s.rgb * s.a * fl * 0.7 + fl * 0.06 * pal(uHue + 0.1) + max(0.0, uFlash - 0.7) * uBeat * 1.2;
+  // invert only the subject, and softly: the black around it would turn white
+  if (uInvert > 0.0) col = mix(col, mix(col, vec3(1.0) - col, s.a), smoothstep(0.5, 1.0, uBeat) * uInvert);
   col *= 1.0 - 0.32 * dot(p, p);
   o = vec4(col, 1.0);
 }`
@@ -858,7 +908,8 @@ gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 const U = {}
 for (const name of ['uA', 'uB', 'uPrev', 'uRes', 'uOffset', 'uTime', 'uMix', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uBeat',
   'uHue', 'uWarp', 'uAngle', 'uZoom', 'uKaleido', 'uSplit', 'uFlash', 'uKey', 'uTrail', 'uScale', 'uHas', 'uBg', 'uMirror',
-  'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel']) U[name] = gl.getUniformLocation(scene, name)
+  'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel', 'uCopies', 'uSlots', 'uAtlas'])
+  U[name] = gl.getUniformLocation(scene, name)
 const uBlit = gl.getUniformLocation(blit, 'uT')
 
 function texture (w, h, data) {
@@ -900,6 +951,20 @@ function newFrame (buf, size, channels) {
   if (!hasImage) { gl.bindTexture(gl.TEXTURE_2D, imgA); gl.texImage2D(gl.TEXTURE_2D, 0, inner, size, size, 0, fmt, gl.UNSIGNED_BYTE, px) }
   hasImage = 1
   mixStart = performance.now()
+  if (channels === 4) keepForCollage(px, size)
+}
+// the last pictures for the collage: 8 squares in one texture (4 x 2), a new one with every new prompt (a cut, a new
+// subject), otherwise every 3 s, so the squares show different pictures and not the same one morphing
+let atlas = null, atlasSize = 0, atlasNext = 0, atlasFilled = 0, atlasAt = 0, atlasKey = ''
+function keepForCollage (px, size) {
+  const now = performance.now()
+  if (stat.prompt === atlasKey && now - atlasAt < 3000) return
+  if (!atlas || atlasSize !== size) { atlas = texture(4 * size, 2 * size); atlasSize = size; atlasNext = atlasFilled = 0 }
+  gl.bindTexture(gl.TEXTURE_2D, atlas)
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, (atlasNext % 4) * size, Math.floor(atlasNext / 4) * size, size, size, gl.RGBA,
+    gl.UNSIGNED_BYTE, px)
+  atlasNext = (atlasNext + 1) % 8; atlasFilled = Math.min(8, atlasFilled + 1)
+  atlasKey = stat.prompt; atlasAt = now
 }
 
 // ------------------------------------------------------------------ pictures from the server
@@ -932,6 +997,7 @@ async function pull () {
 
 // ------------------------------------------------------------------ the render loop
 let last = performance.now(), angle = 0, spinVel = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
+let headDown = false, headDownUntil = 0, flipAt = 0
 function frame (now) {
   // nothing to draw behind the start screen
   if (!started) { last = now; requestAnimationFrame(frame); return }
@@ -945,9 +1011,20 @@ function frame (now) {
   // Spin is a pendulum: each beat gives it a push (louder music, harder push, either way round), and gravity pulls the
   // subject back upright; upside down is the unstable point, it never rests there (a steady spin left figures hanging
   // upside down for long stretches).
+  // Now and then the subject turns over and stands on its head for a moment, then rights itself: some variety, but
+  // rare and short (every 10 to 25 s and a bit, on a beat, for 1.5 to 3 s). Gravity pulls towards the rest point,
+  // which is upright the rest of the time; at full gravity it never turns over.
+  if (!flipAt) flipAt = now + 10000 + Math.random() * 15000
+  if (beat && !headDown && now > flipAt && S.gravity < 0.95 && Math.random() < 0.08) {
+    headDown = true; headDownUntil = now + 1500 + Math.random() * 1500
+    spinVel += (Math.random() < 0.5 ? -1 : 1) * 4
+  } else if (headDown && now > headDownUntil) {
+    headDown = false; flipAt = now + 10000 + Math.random() * 15000
+    spinVel += (Math.random() < 0.5 ? -1 : 1) * 4
+  }
   if (beat && AN.spin) spinVel += (Math.random() < 0.5 ? -1 : 1) * Math.abs(AN.spin) * (2.5 + 4 * A.energy)
   const pull = 6 + 40 * S.gravity
-  spinVel += -pull * Math.sin(angle) * dt
+  spinVel += -pull * Math.sin(angle - (headDown ? Math.PI : 0)) * dt
   spinVel *= Math.exp(-dt * (1.2 + 2 * S.gravity))
   angle += spinVel * dt
   if (angle > Math.PI) angle -= 2 * Math.PI
@@ -979,6 +1056,8 @@ function frame (now) {
   gl.uniform1f(U.uHas, hasImage); gl.uniform1i(U.uBg, +S.bg)
   gl.uniform1f(U.uMirror, AN.mirror); gl.uniform1f(U.uGlitch, AN.glitch); gl.uniform1f(U.uPixel, AN.pixel)
   gl.uniform1f(U.uInvert, AN.invert); gl.uniform1f(U.uHueShift, AN.hue); gl.uniform1f(U.uTunnel, AN.tunnel)
+  gl.uniform1f(U.uCopies, AN.copies); gl.uniform1f(U.uSlots, atlasFilled)
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, atlas || imgA); gl.uniform1i(U.uAtlas, 3)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   gl.useProgram(blit)
@@ -1044,8 +1123,10 @@ function hudUpdate (now) {
     (SOURCES[stat.source] ? SOURCES[stat.source] + ': ' : '') + (stat.prompt ? stat.prompt.split(',')[0] : '')]
   const e = srv.ears
   if (e && S.order !== 'none') {
-    lines.push(`${t('gehört', 'heard')}: ${e.heard ? '"' + e.heard.slice(0, 40) + '"' : '–'}` +
-      (live ? ` · ${t('Gesang', 'singing')}: ${e.sung ? '"' + e.sung.slice(0, 40) + '"' : '–'}` : '') + ` · ${t('Geräusch', 'sound')}: ` +
+    const fresh = e.heard && Date.now() / 1000 - (e.speech_at || 0) < 15
+    lines.push(`${t('gehört', 'heard')}: ${fresh ? '"' + e.heard.slice(0, 40) + '"' : '–'}` +
+      (live ? ` · ${t('Gesang', 'singing')}: ${e.sung && Date.now() / 1000 - (e.sung_at || 0) < 8
+        ? '"' + e.sung.slice(0, 40) + '"' : '–'}` : '') + ` · ${t('Geräusch', 'sound')}: ` +
       `${e.sound_label ? e.sound_label + ' ' + Math.round(e.sound_p * 100) + ' %' : '–'} · ${t('Stil', 'style')}: ${e.music || '–'}`)
   }
   $('hud').textContent = S.hud ? lines.join('\n') : ''

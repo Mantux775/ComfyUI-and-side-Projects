@@ -138,7 +138,7 @@ FALLBACK_SUBJECT = "a glowing translucent jellyfish"
 MIN_HOLD_S = 1.0      # a recognized word or sound stays at least this long
 BLOCK_S = 6.0         # a noise (not an animal) does not push away a word or an animal younger than this
 STALE_S = 3.0         # an event that had to wait longer than this is dropped
-WORD_HOLD_S = 15.0    # without anything new the music takes over again after this long
+WORD_HOLD_S = 8.0     # without anything new the music takes over again after this long
 SOUND_HOLD_S = 8.0
 
 
