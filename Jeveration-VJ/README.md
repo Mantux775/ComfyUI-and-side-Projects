@@ -4,7 +4,9 @@ Live visuals for music, words and sounds on your own NVIDIA card. [Jeveration](h
 draws about five 512 × 512 pictures per second and morphs between them; what you say or what is sung becomes the
 picture, the music drives the motion. Experimental.
 
-![Three moments of Jeveration-VJ: a neon cat, a holographic skull, a skull in blue flames over a green nebula](images/vj-frames.jpg)
+<a href="https://youtu.be/m6s1qV17oMg"><img src="https://img.youtube.com/vi/m6s1qV17oMg/maxresdefault.jpg" width="49%" alt="Video: Jeveration-VJ with a skull in rainbow smoke over a green nebula"></a> <a href="https://youtu.be/ymVXcdXDNq0"><img src="https://img.youtube.com/vi/ymVXcdXDNq0/maxresdefault.jpg" width="49%" alt="Video: Jeveration-VJ with a turquoise glitter shoe and ink splashes"></a>
+
+▶ Click a picture to watch the video on YouTube.
 
 ## Start
 
