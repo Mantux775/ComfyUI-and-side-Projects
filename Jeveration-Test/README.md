@@ -5,11 +5,17 @@ Ten image drafts in about two seconds, and the one you like finished at 1024 × 
 of a language model. The final image comes from Qwen-Image-2512 with the Wuli Turbo LoRA. Everything runs on your own
 NVIDIA card, and nothing else has to be installed.
 
-![Jeveration-Test: ten drafts of an autumn village with their time per image, a picked draft and its final image](images/app-drafts.jpg)
+## Download
 
-**Download:** [Jeveration-Test-Setup-1.0.0.exe](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-test-v1.0.0/Jeveration-Test-Setup-1.0.0.exe)
-(25 MB, Windows 10/11, NVIDIA RTX with 16 GB). The setup is not signed, so Windows SmartScreen may warn: "More info",
-then "Run anyway".
+| System | Setup |
+|---|---|
+| Windows 10/11, NVIDIA RTX 30, 40 or 50 with 16 GB | [**Jeveration-Test-Setup-1.0.0.exe**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-test-v1.0.0/Jeveration-Test-Setup-1.0.0.exe) (25 MB) |
+
+Run it, then start Jeveration-Test and download the models under "Models & settings". The setup is not signed, so
+Windows SmartScreen may warn: "More info", then "Run anyway". [Hardware](#hardware) · [How to use it](#how-to-use-it) ·
+[All releases](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases)
+
+![Jeveration-Test: ten drafts of an autumn village with their time per image, a picked draft and its final image](images/app-drafts.jpg)
 
 ## What Jeveration is
 
