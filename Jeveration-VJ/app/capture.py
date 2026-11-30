@@ -113,9 +113,20 @@ class SystemAudio:
         self._want = None
         self._run = 0
         self._retry_at = 0.0
+        self._check_at = 0.0
 
     def set(self, device: str | None) -> None:
-        """record this output device (an empty name: the default one), or stop with None; called often, cheap"""
+        """record this output device (an empty name: the default one, also after Windows switched it, say to
+        headphones that just connected), or stop with None; called often, cheap"""
+        if device == "" and self._want == "" and self.live["active"] and time.time() >= self._check_at:
+            self._check_at = time.time() + 2.0
+            try:
+                default = sc.default_speaker().name
+            except Exception:
+                default = None
+            if default and default != self.live["device"]:
+                with self.cond:
+                    self._want = None          # the default moved: record the new one (below)
         with self.cond:
             failed = self.live["error"] is not None
             if device == self._want and not (failed and device is not None and time.time() >= self._retry_at):

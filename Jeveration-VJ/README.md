@@ -10,7 +10,7 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.3.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.3.0/Jeveration-VJ-1.3.0.zip),
+1. Download [**Jeveration-VJ-1.4.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.4.0/Jeveration-VJ-1.4.0.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd`. Windows may warn because the file comes from the internet:
    Run (or More info, Run anyway). To update, unpack it over the old folder: Python, the packages and the models stay.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
@@ -27,11 +27,12 @@ picture, the music drives the motion. Experimental.
 - **The music's subjects:** your own subjects at random, or thousands per music style: its own list and its look on
   about 500 creatures and things (a neon fox for electro, a fox wearing a gold chain for hip-hop, a pixel art fox for
   game music), each with another colour, material and look. The same thing comes back only after 60 others.
-- **Words on top:** sung and spoken words (English) become the subject for a few seconds, only things that can be
-  drawn ("love" is a heart). The singing is split off the music first (Mel-Band RoFormer) and read by Whisper
-  large-v3-turbo; a word counts only where the voice really sings and Whisper is sure enough. In a song the thing
-  just sung wins, between verses the song's theme; from the microphone the first thing you name, when it is louder
-  than the music around it. Sounds such as a barking dog only when switched on.
+- **Words on top:** sung and spoken words (English) become the subject, only things that can be drawn ("love" is a
+  heart). The singing is split off the music first (Mel-Band RoFormer) and read by Whisper large-v3-turbo as soon as
+  a sung line ends; a word counts only where the voice really sings and Whisper is sure enough. Every thing of a line
+  comes onto the screen in the order sung, each for at least a second, about 1.8 s after it was sung; between verses
+  the song's theme. From the microphone the first thing you name, right after you said it, when it is louder than the
+  music around it. Sounds such as a barking dog only when switched on.
 - **VJ effects:** six animation sets (pulse, tunnel, float, strobe, glitch, liquid) that switch with the beat, the
   subject cut out over a nebula, glow or aurora background. Now and then it comes several times, as a collage of the
   last pictures (its squares come in on the beat) or as a kaleidoscope, or only its outline glows in neon. A drop
@@ -47,7 +48,9 @@ RTX 5060 Ti 16 GB, 64 GB DDR4-3600, Windows 11, PyTorch 2.7.1 + CUDA 12.8:
 | Pictures per second | about 4.7 of the 5 set, with the singing read (140 ms per picture), shown at 60 fps |
 | Start until ready | 27 to 29 s |
 | Graphics memory with the Windows desktop | 13.9 of 16 GB |
-| Singing, one step every 2 s | voice split 0.14 s + Whisper 0.21 s (card otherwise idle) |
+| Singing: things that can be drawn, heard / shown (4 songs, 6 min) | 68 of 72 / 46, about 1.8 s after they were sung |
+| One reading of the singing next to Jeveration | about 0.5 s (Jeveration waits a moment for it) |
+| A word called into the microphone (music 12 dB below the voice) | 12 of 14, at once after the word |
 | Jeveration's adapters folded in when loading | 196 → 140 ms per picture, 1.8 GB less |
 
 ## Hardware

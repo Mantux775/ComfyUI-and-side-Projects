@@ -67,7 +67,7 @@ from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, Ears  # noqa: E402
 from themes import THEMES, subject_for  # noqa: E402
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -129,6 +129,7 @@ DEFAULTS = {
 MIN_HOLD_S = 1.0      # a recognized word or sound stays at least this long
 BLOCK_S = 6.0         # a noise (not an animal) does not push away a word or an animal younger than this
 STALE_S = 3.0         # an event that had to wait longer than this is dropped
+READ_WAIT_S = 0.4     # the longest the next picture waits for a reading of the ears
 # without anything new the music takes over again after this long; the microphone is a companion, its word comes
 # briefly, the music's subjects are what the show is about
 HOLD_S = {"speech": 5.0, "lyric": 8.0, "sound": 8.0}
@@ -718,6 +719,12 @@ class Engine:
                         sb, tb = new_state()
                         alpha -= 1.0
                     st, tt = (1 - alpha) * sa + alpha * sb, (1 - alpha) * ta + alpha * tb
+                    if EARS and EARS.reading:
+                        # Whisper reads the song or a call: it gets the card for a moment, so the words come sooner
+                        # (next to Jeveration a reading took 0.8 s, alone 0.25 s); the page keeps morphing meanwhile
+                        t_wait = time.perf_counter()
+                        while EARS.reading and time.perf_counter() - t_wait < READ_WAIT_S:
+                            time.sleep(0.005)
                     img = render(ids, mask, st, tt, text, code_seed)
                     ms = (time.perf_counter() - start) * 1000
                     with self.lock:

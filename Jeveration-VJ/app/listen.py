@@ -32,6 +32,8 @@ from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC
 RATE = 48000
 KEEP_S = 30
 VAD_RATE = 16000
+LYRIC_EVERY = 1.0    # the things sung come one after the other, each at least this long (the engine holds one 1 s)
+LYRIC_STALE = 4.0    # a thing sung that had to wait longer than this is dropped: rather the next one than a late one
 
 # a sound label (what CLAP hears) -> the subject to draw
 SOUNDS = {
@@ -322,6 +324,28 @@ def subject_from(text: str, strict: bool = False, animals: bool = True, recent: 
     return max(c, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) + 0.6 * recent.bonus(x[2], now))[0]
 
 
+def things_sung(text: str, animals: bool = True, recent: Recent | None = None, now: float | None = None) -> list[str]:
+    """every thing of a sung line that can be drawn, in the order sung: the particular things and the pictures of
+    abstract words ('love' is a heart); a line with only common things ('girl', 'sky') keeps the song's theme, the
+    particular thing sung most often lately, or else its first common thing. Before, a reading gave one thing and the
+    others were lost: live about half of the things heard never became a picture."""
+    c = candidates(text, strict=True, animals=animals)
+    if not c:
+        return []
+    now = time.time() if now is None else now
+    if recent is not None:
+        for key, n in {key: n for _, _, key, n in c}.items():
+            recent.add(key, now, recent.per_reading * n)
+    out = []
+    for phrase, _, key, _ in c:
+        if (_specific(key) or (key in _ABSTRACT and key not in GENERIC)) and phrase not in out:
+            out.append(phrase)
+    if out:
+        return out
+    theme = recent.theme(now) if recent is not None else ""
+    return [theme or c[0][0]]
+
+
 def _drowned(ring: "Ring", win: np.ndarray, start: int, s0: int, s1: int) -> bool:
     """True when what Silero took for speech is not clearly louder than the sound in the 1.5 s before it: then the
     microphone only hears music or noise from the room, nobody calling a word (a German rave from the speakers gave
@@ -393,7 +417,7 @@ class Ears:
         self.lock = threading.Lock()
         self.state = {"speech": "off", "sounds": "off", "heard": "", "word": "", "word_at": 0.0,
                       "sound": "", "sound_label": "", "sound_p": 0.0, "sound_at": 0.0, "music": "", "music_p": 0.0,
-                      "sound_rank": 1, "speech_ms": None, "clap_ms": None, "speech_at": 0.0, "sung": "",
+                      "sound_rank": 1, "speech_ms": None, "song_ms": None, "clap_ms": None, "speech_at": 0.0, "sung": "",
                       "lyric": "", "lyric_at": 0.0, "raw": {"voice": "", "music": ""}, "counts": {}}
         self.voice_at = 0.0          # the voice activity detector last heard speech (no noise events while talking)
         self.beat_at = 0.0           # the last beat of the music (set by the engine): no noise events while it plays
@@ -401,11 +425,16 @@ class Ears:
         self._genre_p = None         # smoothed probabilities of the music families
         self._song = Recent()        # things sung lately, each sung word once
         self._sung = []              # (time, words) of the words counted in the song lately
+        self._lyric_queue = collections.deque(maxlen=12)   # (time sung, thing) waiting to be shown
+        self._mic_reading = False
         self._song_ear = None        # lyrics.SongEar: the voice split off the music, read by Whisper
         self._whisper = None
         self._clap = None
         self._whisper_lock, self._clap_lock = threading.Lock(), threading.Lock()
-        threading.Thread(target=self._speech_loop, daemon=True, name="whisper").start()
+        # the microphone and the song each in their own thread: in one thread a reading of the song (0.3 to 0.7 s next
+        # to Jeveration) held up a word called into the microphone, and the other way round
+        threading.Thread(target=self._speech_loop, args=("voice",), daemon=True, name="whisper-mic").start()
+        threading.Thread(target=self._speech_loop, args=("music",), daemon=True, name="whisper-song").start()
         threading.Thread(target=self._clap_loop, daemon=True, name="clap").start()
 
     # ---- input
@@ -425,12 +454,19 @@ class Ears:
         if kind in ("music", "both"):
             self.music.push(x)
 
+    @property
+    def reading(self) -> bool:
+        """Whisper reads the song or a call into the microphone right now: the engine waits a moment with its next
+        picture, so the words come sooner (next to Jeveration a reading took 0.8 s, alone 0.25 s)"""
+        return self._mic_reading or bool(self._song_ear and self._song_ear.reading)
+
     def want(self, voice: bool, music: bool, sounds: bool = True, lyrics: bool = False) -> None:
         """voice: words from the microphone; sounds: noises from it; music: the music style; lyrics: words sung in the
         system audio"""
         self.wanted.update(voice=voice, music=music, sounds=sounds, lyrics=lyrics)
 
     def snapshot(self) -> dict:
+        self._advance_lyrics(time.time())
         with self.lock:
             d = dict(self.state)
             d["raw"] = dict(d["raw"])
@@ -558,12 +594,28 @@ class Ears:
             return
         line = " ".join(w["word"] for w in words)
         self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, {w["word"] for w in words})]
-        phrase = subject_from(clean_text(line, marks=True), strict=True, animals=self.wanted["sounds"],
-                              recent=self._song, now=now)
+        phrases = things_sung(clean_text(line, marks=True), animals=self.wanted["sounds"], recent=self._song, now=now)
         if ear and ear.log:
-            ear.log[-1]["picked"] = phrase
-        if phrase:
-            self._set(lyric=phrase, lyric_at=now)
+            ear.log[-1]["picked"] = phrases
+        with self.lock:
+            for p in phrases:
+                # the same thing again within a few seconds (a repeated line) is not queued twice
+                if any(q[1] == p for q in self._lyric_queue) or (p == self.state["lyric"]
+                                                                 and now - self.state["lyric_at"] < LYRIC_STALE):
+                    continue
+                self._lyric_queue.append((now, p))
+        self._advance_lyrics(now)
+
+    def _advance_lyrics(self, now: float) -> None:
+        """the next thing sung, one per LYRIC_EVERY seconds, in the order sung; one that waited too long is dropped"""
+        with self.lock:
+            if not self._lyric_queue or now - self.state["lyric_at"] < LYRIC_EVERY:
+                return
+            while self._lyric_queue and now - self._lyric_queue[0][0] > LYRIC_STALE:
+                self._lyric_queue.popleft()
+            if self._lyric_queue:
+                self.state["lyric"] = self._lyric_queue.popleft()[1]
+                self.state["lyric_at"] = now
 
     def _heard(self, text: str, source: str = "voice") -> None:
         """a transcription from the microphone: a spoken word (the song's words come through _sung_words)"""
@@ -625,9 +677,13 @@ class Ears:
         clip = a16[max(0, s0 - pad): s1 + pad]
         opts = {"beam_size": 5} if call else {"beam_size": 1}
         t = time.perf_counter()
-        segs, _ = model.transcribe(clip, task="transcribe", language="en", vad_filter=False,
-                                   without_timestamps=True, condition_on_previous_text=False, **opts)
-        text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
+        self._mic_reading = True
+        try:
+            segs, _ = model.transcribe(clip, task="transcribe", language="en", vad_filter=False,
+                                       without_timestamps=True, condition_on_previous_text=False, **opts)
+            text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
+        finally:
+            self._mic_reading = False
         k["read"] += 1
         self._set(speech_ms=round((time.perf_counter() - t) * 1000))
         if ended:
@@ -636,46 +692,41 @@ class Ears:
             k["partial_at"] = time.time()
         return text
 
-    def _speech_loop(self) -> None:
+    def _speech_loop(self, name: str) -> None:
+        """one input: the microphone (checked every 0.2 s, Silero, then Whisper on the utterance) or the song (the
+        reader decides when its next step is due; checked every 0.1 s)"""
         from faster_whisper.vad import VadOptions
 
         vad = VadOptions(threshold=0.45, min_speech_duration_ms=120, min_silence_duration_ms=250, speech_pad_ms=100)
-        # the microphone every 0.2 s; the song is read every lyrics.STEP seconds (checked every 0.2 s)
-        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.2, 0.0)]
-        keep = {name: {"checked": 0, "done": 0, "partial_at": 0.0, "next": 0.0, "vad": 0, "hits": 0, "read": 0}
-                for name, *_ in inputs}
+        ring, every, partial_every = (self.voice, 0.2, 1.0) if name == "voice" else (self.music, 0.1, 0.0)
+        k = {"checked": 0, "done": 0, "partial_at": 0.0, "vad": 0, "hits": 0, "read": 0}
         with self.lock:
-            self.state["counts"] = keep
+            self.state["counts"][name] = k
         while True:
-            time.sleep(0.2)
-            for name, ring, every, partial_every in inputs:
-                k = keep[name]
-                try:
-                    on = self.wanted["voice"] if name == "voice" else self.wanted["lyrics"]
-                    if not on:
-                        k["checked"] = k["done"] = ring.pos
-                        if name == "music" and self._song_ear:
-                            self._song_ear.last_pos = None      # start fresh when the song comes back
-                        continue
-                    if time.time() < k["next"]:
-                        continue
-                    k["next"] = time.time() + every
-                    if name == "music":
-                        words = self._song_reader().step(ring)
-                        if words is not None:
-                            k["read"] += 1
-                            e = self._song_ear.log[-1] if self._song_ear.log else {}
-                            self._set(speech_ms=e.get("ms_split", 0) + e.get("ms_read", 0))
-                            self._sung_words(words)
-                        continue
-                    model = self._whisper or self._load_whisper()
-                    text = self._read(model, vad, ring, k, partial_every)
-                    if text is not None:
-                        self._heard(text, name)
-                except Exception as e:
-                    traceback.print_exc()
-                    self._set(speech="error: " + str(e)[:200])
-                    time.sleep(5)
+            time.sleep(every)
+            try:
+                on = self.wanted["voice"] if name == "voice" else self.wanted["lyrics"]
+                if not on:
+                    k["checked"] = k["done"] = ring.pos
+                    if name == "music" and self._song_ear:
+                        self._song_ear.last_pos = None      # start fresh when the song comes back
+                    continue
+                if name == "music":
+                    words = self._song_reader().step(ring)
+                    if words is not None:
+                        k["read"] += 1
+                        e = self._song_ear.log[-1] if self._song_ear.log else {}
+                        self._set(song_ms=e.get("ms_split", 0) + e.get("ms_read", 0))
+                        self._sung_words(words)
+                    continue
+                model = self._whisper or self._load_whisper()
+                text = self._read(model, vad, ring, k, partial_every)
+                if text is not None:
+                    self._heard(text, name)
+            except Exception as e:
+                traceback.print_exc()
+                self._set(speech="error: " + str(e)[:200])
+                time.sleep(5)
 
     # ---- sounds and music style
     def _clap_loop(self) -> None:
