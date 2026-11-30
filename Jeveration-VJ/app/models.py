@@ -3,7 +3,8 @@ r"""The models of Jeveration-VJ: what is needed, where it is, and the download f
 - jeveration: the Jeveration checkpoint and its 512 px decoder, the frozen Qwen3.5-4B, the TA-TiTok codebook and the
   CLIP text tower (17.9 GB), the same pinned revisions as Jeveration-Test. When NVAI-open or Jeveration-Test has them
   already, the app takes those files and downloads nothing.
-- ears: Whisper small for words (0.5 GB) and CLAP for sounds and the music style (0.8 GB).
+- ears: Whisper large-v3-turbo for words (1.6 GB), Mel-Band RoFormer to split the singing off the music (0.9 GB) and
+  CLAP for sounds and the music style (0.8 GB). NVAI-open's audio models already have the RoFormer: then it is used.
 
 The server runs the download as a child process:
 
@@ -25,7 +26,8 @@ JEV = ("linlinlinlinsdada/Jeveration", "48c66dceebe76fbfa588072547d5360f8029ee29
 QWEN35 = ("Qwen/Qwen3.5-4B", "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a")
 TATITOK = ("turkeyju/tokenizer_tatitok_bl128_vq", "7650d466a955c754265d20e57513518a4e049f00")
 CLIP = ("timm/vit_large_patch14_clip_336.openai", "81e38efc4637de5023b10e75a7f9bd1c6fa6b010")
-WHISPER = ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120")
+WHISPER = ("mobiuslabsgmbh/faster-whisper-large-v3-turbo", "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf")   # MIT
+SEPARATOR = ("KimberleyJSN/melbandroformer", "ac9b0614ab3cd7f77219e18ba494dfd93956c348")   # MIT from this revision
 CLAP = ("laion/larger_clap_general", "ada0c23a36c4e8582805bb38fec3905903f18b41")
 
 GROUPS = {
@@ -49,11 +51,13 @@ GROUPS = {
         (*TATITOK, "model.safetensors", 1564268440),
         (*CLIP, "open_clip_model.safetensors", 1711828444),
     ]},
-    "ears": {"title": "Whisper + CLAP", "files": [
-        (*WHISPER, "config.json", 2370),
-        (*WHISPER, "model.bin", 483546902),
-        (*WHISPER, "tokenizer.json", 2203239),
-        (*WHISPER, "vocabulary.txt", 459861),
+    "ears": {"title": "Whisper + RoFormer + CLAP", "files": [
+        (*WHISPER, "config.json", 2263),
+        (*WHISPER, "model.bin", 1617884929),
+        (*WHISPER, "preprocessor_config.json", 340),
+        (*WHISPER, "tokenizer.json", 2710337),
+        (*WHISPER, "vocabulary.json", 1068114),
+        (*SEPARATOR, "MelBandRoformer.ckpt", 913106900),
         (*CLAP, "config.json", 643),
         (*CLAP, "merges.txt", 456318),
         (*CLAP, "preprocessor_config.json", 541),
@@ -79,7 +83,11 @@ def cache_path(models: Path, repo: str, revision: str, file: str) -> Path:
 
 
 def missing(models: Path, group: str) -> list:
-    return [e for e in GROUPS[group]["files"] if not cache_path(models, e[0], e[1], e[2]).is_file()]
+    files = [e for e in GROUPS[group]["files"] if not cache_path(models, e[0], e[1], e[2]).is_file()]
+    if group == "ears":      # a model that is there already in another place is not missing
+        found = _ear_found(models)
+        files = [e for e in files if not found.get(EAR_ROLE.get(e[0]))]
+    return files
 
 
 # ---------------------------------------------------------------- where the models are
@@ -124,14 +132,41 @@ def jeveration_dirs(models: Path) -> dict | None:
     return None
 
 
-def ear_dirs(models: Path) -> dict | None:
-    """Whisper and CLAP: the folders of a development setup (models\\whisper-small, models\\clap), else the download"""
+EAR_ROLE = {WHISPER[0]: "whisper", SEPARATOR[0]: "separator", CLAP[0]: "clap"}
+
+
+def _complete(models: Path, model: tuple) -> bool:
+    return all(cache_path(models, *e[:3]).is_file() for e in GROUPS["ears"]["files"] if e[0] == model[0])
+
+
+def _ear_found(models: Path) -> dict:
+    """each listening model where it is already: a folder of its own (models\\whisper-large-v3-turbo,
+    models\\melroformer_kim, models\\clap), NVAI-open's audio models (the RoFormer), else the download; None if not"""
     models = Path(models)
-    if (models / "whisper-small" / "model.bin").is_file() and (models / "clap" / "config.json").is_file():
-        return {"whisper": models / "whisper-small", "clap": models / "clap"}
-    if not missing(models, "ears"):
-        return {"whisper": snapshot(models, *WHISPER), "clap": snapshot(models, *CLAP)}
-    return None
+    found = {"whisper": None, "separator": None, "clap": None}
+    if (models / "whisper-large-v3-turbo" / "model.bin").is_file():
+        found["whisper"] = models / "whisper-large-v3-turbo"
+    elif _complete(models, WHISPER):
+        found["whisper"] = snapshot(models, *WHISPER)
+    nvai = [] if os.environ.get("VJ_ONLY_OWN_MODELS") else [p / "Audio-Modelle" / "melroformer_kim" for p in _nvai_data()]
+    for d in [models / "melroformer_kim"] + nvai:
+        if (d / "MelBandRoformer.ckpt").is_file():
+            found["separator"] = d / "MelBandRoformer.ckpt"
+            break
+    else:
+        if _complete(models, SEPARATOR):
+            found["separator"] = cache_path(models, *SEPARATOR, "MelBandRoformer.ckpt")
+    if (models / "clap" / "config.json").is_file():
+        found["clap"] = models / "clap"
+    elif _complete(models, CLAP):
+        found["clap"] = snapshot(models, *CLAP)
+    return found
+
+
+def ear_dirs(models: Path) -> dict | None:
+    """Whisper (a folder), the RoFormer (its checkpoint) and CLAP (a folder), or None while one is missing"""
+    found = _ear_found(models)
+    return found if all(found.values()) else None
 
 
 def state(models: Path) -> dict:

@@ -138,19 +138,7 @@
   <label class="f wide"><span data-de="Vorrang" data-en="Priority"></span> <select id="order">
     <option value="speech" data-de="Gesprochenes, Motive" data-en="Speech, subjects"></option>
     <option value="all" data-de="Gesprochenes, Geräusche, Motive" data-en="Speech, sounds, subjects"></option>
-    <option value="none" data-de="Nur Motive (nicht zuhören)" data-en="Subjects only (no listening)"></option>
-  </select></label>
-  <label class="f wide"><span data-de="Gesprochene Sprache" data-en="Spoken language"></span> <select id="lang">
-    <option value="auto" data-de="Automatisch (erst Englisch, dann Deutsch)" data-en="Auto (English first, then German)"></option>
-    <option value="en" data-de="Englisch" data-en="English"></option>
-    <option value="de" data-de="Deutsch" data-en="German"></option>
-    <option value="fr" data-de="Französisch" data-en="French"></option>
-    <option value="es" data-de="Spanisch" data-en="Spanish"></option>
-    <option value="it" data-de="Italienisch" data-en="Italian"></option>
-    <option value="nl" data-de="Niederländisch" data-en="Dutch"></option>
-    <option value="pl" data-de="Polnisch" data-en="Polish"></option>
-    <option value="tr" data-de="Türkisch" data-en="Turkish"></option>
-    <option value="zh" data-de="Chinesisch" data-en="Chinese"></option>
+    <option value="none" data-de="Nur Musik-Motive (ohne Whisper, keine Wörter)" data-en="Music subjects only (no Whisper, no words)"></option>
   </select></label>
   <div class="hint" data-de="Eigene Motive, eins pro Zeile, auf Englisch:" data-en="Your own subjects, one per line:"></div>
   <textarea id="subjects" rows="6" spellcheck="false"></textarea>
@@ -214,6 +202,7 @@
     <label class="f"><span data-de="Farbwechsel" data-en="Colour cycle"></span> <input type="range" id="hue" min="0" max="1" step="0.01"><span class="val" id="hue-v"></span></label>
     <label class="f"><span data-de="Spuren" data-en="Trails"></span> <input type="range" id="trails" min="0" max="0.97" step="0.01"><span class="val" id="trails-v"></span></label>
     <label class="f"><span data-de="Tunnel (mit Spuren)" data-en="Tunnel (with trails)"></span> <input type="range" id="tunnel" min="0" max="1" step="0.01"><span class="val" id="tunnel-v"></span></label>
+    <label class="f"><span data-de="Neon-Umriss" data-en="Neon outline"></span> <input type="range" id="outline" min="0" max="1" step="0.01"><span class="val" id="outline-v"></span></label>
     <label class="f wide"><span data-de="Kaleidoskop" data-en="Kaleidoscope"></span> <select id="kaleido">
       <option value="0" data-de="Aus" data-en="Off"></option><option value="3">3</option><option value="4">4</option>
       <option value="6">6</option><option value="8">8</option>
@@ -266,7 +255,7 @@ const $ = (id) => document.getElementById(id)
 // ------------------------------------------------------------------ animation sets (common VJ looks)
 // the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
 const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
-  'trails', 'tunnel', 'kaleido', 'mirror', 'copies']
+  'trails', 'tunnel', 'kaleido', 'mirror', 'copies', 'outline']
 const WHOLE = ['kaleido', 'mirror', 'copies']   // chosen from a list, they switch, not glide
 // only the strongest sets, in which the object stays the star; kaleidoscope
 // and mirror turn objects into patterns, they are only in the effects, by hand
@@ -282,16 +271,16 @@ const AN = {}                       // the current values, gliding towards the c
 let animTarget = {}, animSet = '', animBeats = 0, animNext = 24, animAt = 0
 
 // ------------------------------------------------------------------ settings
-const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', 'paused', 'lang', 'sens']
+const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', 'paused', 'sens']
 // the defaults: speech first, then the own subjects at random (sounds only when switched on: in music they often
 // misfired); the look follows the music; microphone, system audio and the demo beat all on; the animation sets switch by themselves; status line off.
 // Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
 const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 5, cuts: 'random', change_beats: 6,
   paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, gravity: 0.8, demo: true, micOn: true, mic: '', sysOn: true,
-  sysdev: '', hud: false, lang: 'auto', preset: 'auto',
+  sysdev: '', hud: false, preset: 'auto',
   // the own mix (preset "custom")
   spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.15,
-  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0 }
+  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0, outline: 0 }
 const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
 let S = { ...DEF }
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch (e) { /* defaults */ }
@@ -359,6 +348,13 @@ function nextAutoSet () {
     $('preset-now').textContent += ' + ' + (animTarget.copies === 15 ? 'Collage'
       : animTarget.copies ? t('mehrfach', 'multiples') + ' ×' + animTarget.copies : t('Kaleidoskop', 'kaleidoscope'))
   }
+  // now and then only the subject's outline glows in neon, for a short set
+  if (Math.random() < 0.2) {
+    animTarget.outline = 0.85
+    animNext = Math.min(animNext, 8 + Math.floor(Math.random() * 9))
+    showAnim(animTarget)
+    $('preset-now').textContent += ' + ' + t('Neon-Umriss', 'neon outline')
+  }
 }
 function applyPreset () {
   if (S.preset === 'auto') nextAutoSet()
@@ -387,7 +383,7 @@ function randomize () {
     zoom: r(0.1, 1.1), shake: some(0.4, 0.2, 0.8), flash: some(0.6, 0.1, 0.65), invert: some(0.15, 0.2, 0.5),
     split: some(0.35, 0.1, 0.8), glitch: some(0.2, 0.3, 0.8), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
     trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0,
-    copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0 })
+    copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0, outline: some(0.15, 0.6, 1) })
   S.preset = 'custom'
   $('preset').value = 'custom'
   save()
@@ -396,7 +392,7 @@ function randomize () {
 
 // ------------------------------------------------------------------ the panel's controls
 const SLIDERS = ['sens', 'speed', 'fps', 'change_beats', 'fade', 'size', 'gravity']
-const SELECTS = ['order', 'style', 'cuts', 'bg', 'lang']
+const SELECTS = ['order', 'style', 'cuts', 'bg']
 const CHECKS = [['key', 'key'], ['hud-on', 'hud']]
 // the inputs; the demo beat has a box on the start screen and one in the panel
 const INPUTS = [['demo-start', 'demo'], ['demo', 'demo'], ['mic-on', 'micOn'], ['sys-on', 'sysOn']]
@@ -518,7 +514,7 @@ $('c').addEventListener('dblclick', toggleFullscreen)
 let ac = null, an = null, bus = null, demoOut = null, demoTimer = 0, musicTap = null, live = null
 let fbins = null, prevMag = null
 let mic = { stream: null, src: null, dev: null, tap: null, meter: null, viaBus: false }
-const A = { energy: 0, bass: 0, mid: 0, treble: 0, bpm: 0, beat: 0, beatsPending: 0 }
+const A = { energy: 0, bass: 0, mid: 0, treble: 0, bpm: 0, beat: 0, beatsPending: 0, dropsPending: 0 }
 const P = { energy: 0, bass: 0, mid: 0, treble: 0 }          // the page's own analysis
 const sysA = { energy: 0, bass: 0, mid: 0, treble: 0, level: 0, beats: -1, at: 0, state: '' }
 const peak = { bass: 1e-4, mid: 1e-4, treble: 1e-4, all: 1e-4 }
@@ -762,8 +758,9 @@ function analyse (now) {
 }
 setInterval(() => {
   if (!started) return
-  const body = { energy: A.energy, bass: A.bass, mid: A.mid, treble: A.treble, bpm: A.bpm, beats: A.beatsPending }
-  A.beatsPending = 0
+  const body = { energy: A.energy, bass: A.bass, mid: A.mid, treble: A.treble, bpm: A.bpm, beats: A.beatsPending,
+    drops: A.dropsPending }
+  A.beatsPending = 0; A.dropsPending = 0
   fetch('/features', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
 }, 100)
 
@@ -779,7 +776,7 @@ uniform sampler2D uA, uB, uPrev;
 uniform vec2 uRes, uOffset;
 uniform float uTime, uMix, uBass, uMid, uTreble, uEnergy, uBeat, uHue;
 uniform float uWarp, uAngle, uZoom, uKaleido, uSplit, uFlash, uKey, uTrail, uScale, uHas;
-uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel, uCopies, uSlots;
+uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel, uCopies, uSlots, uOutline, uBeatClock, uAll;
 uniform sampler2D uAtlas;
 uniform int uBg;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -852,6 +849,19 @@ vec4 subject(vec2 p) {
   vec2 e = smoothstep(0.0, 0.07, uv) * smoothstep(0.0, 0.07, 1.0 - uv);
   // the alpha comes with the picture: the server keys out the black that touches the border, dark parts inside stay
   float a = uKey > 0.5 ? t4.a : 1.0;
+  if (uOutline > 0.0) {
+    // neon outline: the edge of the cut-out and the strong lines inside glow, the rest goes dark; the bass makes the
+    // lines thicker and brighter
+    float d = (0.0025 + 0.0035 * uBass) / uScale;
+    vec4 l4 = tex4(uv - vec2(d, 0.0)), r4 = tex4(uv + vec2(d, 0.0)), d4 = tex4(uv - vec2(0.0, d)), u4 = tex4(uv + vec2(0.0, d));
+    vec3 W = vec3(0.299, 0.587, 0.114);
+    float ea = uKey > 0.5 ? length(vec2(r4.a - l4.a, u4.a - d4.a)) : 0.0;
+    float el = length(vec2(dot(r4.rgb - l4.rgb, W), dot(u4.rgb - d4.rgb, W)));
+    float edge = smoothstep(0.12, 0.5, max(ea * 1.5, el * 2.5));
+    vec3 neon = pal(uHue + 0.25 + 0.4 * uv.y) * (1.3 + 1.5 * uBass);
+    c = mix(c, c * 0.12 + neon * edge, uOutline);
+    a = mix(a, max(a * 0.35, edge), uOutline);
+  }
   return vec4(c, a * e.x * e.y);
 }
 // collage (uCopies 15): a 5 x 3 chessboard of the last pictures; each square fades in and out on its own, the two
@@ -862,8 +872,10 @@ vec4 collage(vec2 p) {
   vec2 g = (p - 0.5 * uOffset) / size + cells * 0.5, id = floor(g);
   if (id.x < 0.0 || id.y < 0.0 || id.x > cells.x - 1.0 || id.y > cells.y - 1.0) return vec4(0.0);
   float r = h(id + 0.37);
-  float t = uTime / 3.2 + mod(id.x + id.y, 2.0) * 0.5 + r * 0.3;
-  float ph = fract(t), vis = smoothstep(0.0, 0.15, ph) * smoothstep(0.62, 0.47, ph);
+  // on the beat: each square lives one bar (4 beats) and comes in on a beat, the two colours of the board two beats
+  // apart, some squares a beat later; on a drop all squares at once (uAll)
+  float t = (uBeatClock + mod(id.x + id.y, 2.0) * 2.0 + floor(r * 2.0)) / 4.0;
+  float ph = fract(t), vis = max(smoothstep(0.0, 0.05, ph) * smoothstep(0.6, 0.5, ph), uAll);
   if (vis <= 0.0) return vec4(0.0);
   float slot = mod(floor(t) * 3.0 + floor(r * 8.0), uSlots);
   vec2 uv = (fract(g) - 0.5) * size / size.y / (0.9 * (1.0 + 0.06 * uBeat)) + 0.5;
@@ -915,7 +927,8 @@ gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 const U = {}
 for (const name of ['uA', 'uB', 'uPrev', 'uRes', 'uOffset', 'uTime', 'uMix', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uBeat',
   'uHue', 'uWarp', 'uAngle', 'uZoom', 'uKaleido', 'uSplit', 'uFlash', 'uKey', 'uTrail', 'uScale', 'uHas', 'uBg', 'uMirror',
-  'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel', 'uCopies', 'uSlots', 'uAtlas'])
+  'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel', 'uCopies', 'uSlots', 'uAtlas', 'uOutline', 'uBeatClock',
+  'uAll'])
   U[name] = gl.getUniformLocation(scene, name)
 const uBlit = gl.getUniformLocation(blit, 'uT')
 
@@ -1005,6 +1018,32 @@ async function pull () {
 // ------------------------------------------------------------------ the render loop
 let last = performance.now(), angle = 0, spinVel = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
 let headDown = false, headDownUntil = 0, flipAt = 0
+// the beat clock: one step per beat, in between it runs on with the tempo (and alone at the tempo when the beats stop)
+let beatClock = 0, clockBeatAt = 0, eFast = 0, eSlow = 0, dropAt = -1e9, dropBeat = -100, dropPulse = 0, allPulse = 0
+function beatTick (dt, beat, now) {
+  const ibi = 60 / (A.bpm || 120)
+  if (beat) { beatClock = Math.floor(beatClock) + 1; clockBeatAt = now } else {
+    const free = now - clockBeatAt > 1500 * ibi
+    beatClock = free ? beatClock + dt / ibi : Math.min(beatClock + dt / ibi, Math.floor(beatClock) + 0.999)
+  }
+  // a drop: after a quieter stretch the music comes back with force, far above its average of the last seconds
+  eFast += (A.energy - eFast) * Math.min(1, dt / 0.25)
+  eSlow += (A.energy - eSlow) * Math.min(1, dt / 6)
+  if (now - dropAt > 20000 && eFast > 0.45 && eFast > eSlow * 1.5 + 0.08 && A.bass > 0.4) {
+    dropAt = now; dropBeat = beatClock; dropPulse = 1
+    A.dropsPending++                 // the server: a new subject and a cut
+    if (S.preset === 'auto') {
+      // for 8 beats the collage with all squares at once, or the subject several times
+      animTarget.copies = Math.random() < 0.6 ? 15 : [2, 3, 4, 6][Math.floor(Math.random() * 4)]
+      animTarget.kaleido = 0
+      animBeats = 0; animNext = 8
+      showAnim(animTarget)
+      $('preset-now').textContent = t('Gerade: Drop!', 'Now: drop!')
+    }
+  }
+  dropPulse *= Math.exp(-dt * 2.5)
+  allPulse = Math.max(0, 1 - (beatClock - dropBeat) / 2)
+}
 function frame (now) {
   // nothing to draw behind the start screen
   if (!started) { last = now; requestAnimationFrame(frame); return }
@@ -1012,6 +1051,7 @@ function frame (now) {
   analyse(now)
   const beat = A.beat > 0
   animStep(dt, beat, now)
+  beatTick(dt, beat, now)
   beatPulse = Math.max(beatPulse * Math.exp(-dt * 7), A.beat); A.beat = 0
   const ts = now / 1000
   // motion: spin, sway back and forth, drift around the middle, a shake on the beat, a pulse with the bass.
@@ -1042,7 +1082,7 @@ function frame (now) {
   const offX = AN.drift * 0.2 * Math.sin(ts * 0.31) + AN.shake * 0.05 * shake * shakeX
   const offY = AN.drift * 0.14 * Math.cos(ts * 0.23) + AN.shake * 0.05 * shake * shakeY
   hue += dt * (0.008 + 0.03 * A.treble)
-  const zoom = 1 + AN.zoom * 0.16 * beatPulse + 0.03 * A.bass + AN.pulse * 0.25 * A.bass
+  const zoom = 1 + AN.zoom * 0.16 * beatPulse + 0.03 * A.bass + AN.pulse * 0.25 * A.bass + 0.35 * dropPulse
   const fade = Math.max(1, S.fade)
   const mix = Math.min(1, (now - mixStart) / fade)
   const tg = targets[cur], prev = targets[1 - cur]
@@ -1063,7 +1103,8 @@ function frame (now) {
   gl.uniform1f(U.uHas, hasImage); gl.uniform1i(U.uBg, +S.bg)
   gl.uniform1f(U.uMirror, AN.mirror); gl.uniform1f(U.uGlitch, AN.glitch); gl.uniform1f(U.uPixel, AN.pixel)
   gl.uniform1f(U.uInvert, AN.invert); gl.uniform1f(U.uHueShift, AN.hue); gl.uniform1f(U.uTunnel, AN.tunnel)
-  gl.uniform1f(U.uCopies, AN.copies); gl.uniform1f(U.uSlots, atlasFilled)
+  gl.uniform1f(U.uCopies, AN.copies); gl.uniform1f(U.uSlots, atlasFilled); gl.uniform1f(U.uOutline, AN.outline)
+  gl.uniform1f(U.uBeatClock, beatClock); gl.uniform1f(U.uAll, allPulse)
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, atlas || imgA); gl.uniform1i(U.uAtlas, 3)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -1106,10 +1147,12 @@ function meters () {
 let capKey = '', capUntil = 0
 function caption (now) {
   // a recognized word or sound is written large for a moment, so one sees what was heard
-  const src = stat.source
+  const src = stat.source, e = srv.ears || {}
   if ((src === 'speech' || src === 'lyric' || src === 'sound') && stat.shown) {
-    if (src + stat.shown !== capKey) {
-      capKey = src + stat.shown; capUntil = now + 2500
+    // every recognition again, also of the same word ('ninja' three times: three times written)
+    const at = src === 'lyric' ? e.lyric_at : src === 'speech' ? e.word_at : e.sound_at
+    if (src + stat.shown + at !== capKey) {
+      capKey = src + stat.shown + at; capUntil = now + 2500
       $('cap-kind').textContent = SOURCES[src]; $('cap-text').textContent = stat.shown
     }
   } else capKey = ''
@@ -1134,7 +1177,8 @@ function hudUpdate (now) {
   const num = (x, d) => (DE ? x.toFixed(d).replace('.', ',') : x.toFixed(d))
   const lines = [
     `${renderFps.toFixed(0)} fps · ${num(pics, 1)} ${t('Bilder/s', 'pictures/s')} · ${stat.ms || '–'} ms ${t('je Bild', 'per picture')}`,
-    `Beat ${A.bpm ? A.bpm + ' bpm' : '–'} · ${t('Energie', 'energy')} ${(A.energy * 100).toFixed(0)} % · Bass ${(A.bass * 100).toFixed(0)} %`,
+    `Beat ${A.bpm ? A.bpm + ' bpm' : '–'} · ${t('Energie', 'energy')} ${(A.energy * 100).toFixed(0)} % · Bass ${(A.bass * 100).toFixed(0)} %` +
+      (now - dropAt < 4000 ? ' · Drop!' : ''),
     (SOURCES[stat.source] ? SOURCES[stat.source] + ': ' : '') + (stat.prompt ? stat.prompt.split(',')[0] : '')]
   const e = srv.ears
   if (e && S.order !== 'none') {
@@ -1149,7 +1193,7 @@ function hudUpdate (now) {
   const ear = (v) => EAR_STATES[v] || String(v || '–').replace(/^error/, t('Fehler', 'error'))
   const parts = [`${STATES[srv.state] || srv.state || '–'}${srv.error ? ': ' + srv.error : ''}`, ...lines]
   if (e) {
-    parts.push(`${t('Wörter', 'words')}: ${ear(e.speech)}${e.speech_ms ? ' (' + e.speech_ms + ' ms' + (e.lang ? ', ' + e.lang : '') + ')' : ''}` +
+    parts.push(`${t('Wörter', 'words')}: ${ear(e.speech)}${e.speech_ms ? ' (' + e.speech_ms + ' ms)' : ''}` +
       ` · ${t('Geräusche', 'sounds')}: ${ear(e.sounds)}${e.clap_ms ? ' (' + e.clap_ms + ' ms)' : ''}`)
   }
   if (live) parts.push(`${t('Systemaudio', 'System audio')}: ${sysA.state || '–'}`)

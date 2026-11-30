@@ -2,8 +2,7 @@
 
 Two inputs, each kept as the last 30 s at 48 kHz (the rate CLAP expects; Whisper gets 16 kHz):
 - voice: the microphone. It always listens, also while the demo beat or music from the PC plays: spoken words become
-  the subject (faster-whisper small, translated into English for the prompt), and so do sounds such as a barking dog
-  (CLAP).
+  the subject (faster-whisper, English only), and so do sounds such as a barking dog (CLAP).
 - music: what plays (the sound of this PC, recorded by capture.py, or the page's demo beat and microphone): its style
   (techno, jazz, ambient ...) chooses subjects and look (CLAP).
 
@@ -14,24 +13,24 @@ does not come back with the next one. CLAP runs in fp16 without its text tower o
 """
 from __future__ import annotations
 
+import collections
 import difflib
 import math
 import re
 import threading
 import time
 import traceback
+import unicodedata
 from pathlib import Path
 
 import numpy as np
 
 import models as modelfiles
-from german import GERMAN, german_adjective
 from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, ONOMATOPOEIA, PICTURES, STOP,
-                   VERBISH)
+                   SYNONYMS, VERBISH)
 
 RATE = 48000
 KEEP_S = 30
-SONG_STEP, SONG_WINDOW = 1.6, 4.0      # the song is read every 1.6 s, the last 4 s each time
 VAD_RATE = 16000
 
 # a sound label (what CLAP hears) -> the subject to draw
@@ -81,13 +80,13 @@ HALLUCINATED = {"thank you", "thanks", "thank you very much", "thanks for watchi
                 "subscribe", "you", "bye", "goodbye", "see you", "okay", "music", "applause", "silence", "hmm", "uh",
                 "um", "ah", "oh"}
 SUBTITLES = re.compile(r"subtitle|amara|copyright|www\.|\.com|transcri|translated by|untertitel|zdf|swr\b")
-# animal sounds and other noises said as words: Whisper writes "Woof!" or keeps "Wuff wuff" (German, untranslated)
 
 # ---------------------------------------------------------------- from heard words to the one thing to draw
 
 def _drawable(w: str) -> str:
-    """the thing to draw for a word, or "" (plurals count: 'rockets', 'stars', 'butterflies'); English first, then a
-    German word Whisper kept untranslated ('hund')"""
+    """the thing to draw for a word, or "" (plurals count: 'rockets', 'stars', 'butterflies')"""
+    if w in SYNONYMS:
+        return SYNONYMS[w]
     if w in PICTURES:
         return PICTURES[w]
     if w in DRAWABLE:
@@ -99,11 +98,11 @@ def _drawable(w: str) -> str:
                 return PICTURES[base]
             if base in DRAWABLE:
                 return w
-    return GERMAN.get(w, "")
+    return ""
 
 
 def _adjective(w: str) -> str:
-    return w if w in ADJECTIVES else german_adjective(w)
+    return w if w in ADJECTIVES else ""
 
 
 def _soundex(w: str) -> str:
@@ -122,58 +121,12 @@ def _soundex(w: str) -> str:
     return (out + "000")[:4]
 
 
-def _koelner(w: str) -> str:
-    """the German sound key (Kölner Phonetik): 'rakete' and 'rakita' are both 742"""
-    out = []
-    for i, ch in enumerate(w):
-        prev = w[i - 1] if i else ""
-        nxt = w[i + 1] if i + 1 < len(w) else ""
-        if ch in "aeijouy":
-            c = "0"
-        elif ch == "b":
-            c = "1"
-        elif ch == "p":
-            c = "3" if nxt == "h" else "1"
-        elif ch in "dt":
-            c = "8" if nxt in "csz" else "2"
-        elif ch in "fvw":
-            c = "3"
-        elif ch in "gkq":
-            c = "4"
-        elif ch == "c":
-            if i == 0:
-                c = "4" if nxt in "ahkloqrux" else "8"
-            else:
-                c = "8" if prev in "sz" else ("4" if nxt in "ahkoqux" else "8")
-        elif ch == "x":
-            c = "8" if prev in "ckq" else "48"
-        elif ch == "l":
-            c = "5"
-        elif ch in "mn":
-            c = "6"
-        elif ch == "r":
-            c = "7"
-        elif ch in "sz":
-            c = "8"
-        else:
-            c = ""
-        out.append(c)
-    res = ""
-    for ch in "".join(out):
-        if not res or ch != res[-1]:
-            res += ch
-    return res[:1] + res[1:].replace("0", "")
-
-
-VOCAB = sorted(DRAWABLE | set(PICTURES) | set(GERMAN))
+VOCAB = sorted(DRAWABLE | set(PICTURES))
 _ABSTRACT = set(PICTURES.values())      # what abstract words become ('tonight' -> starry night sky)
-_SOUNDEX, _KOELNER = {}, {}
+_SOUNDEX = {}
 for _w in DRAWABLE | set(PICTURES):
     if len(_w) > 2 and " " not in _w:
         _SOUNDEX.setdefault(_soundex(_w), []).append(_w)
-for _w in set(GERMAN) | DRAWABLE | set(PICTURES):
-    if len(_w) > 2 and " " not in _w:
-        _KOELNER.setdefault(_koelner(_w), []).append(_w)
 
 
 def _guess(words: list[str]) -> str:
@@ -186,7 +139,7 @@ def _guess(words: list[str]) -> str:
             meaning = _drawable(m)
             votes[meaning] = votes.get(meaning, 0.0) + difflib.SequenceMatcher(None, w, m).ratio()
         need = 0.66 if len(w) < 4 else 0.45
-        for c in set(_SOUNDEX.get(_soundex(w), []) + _KOELNER.get(_koelner(w), [])):
+        for c in set(_SOUNDEX.get(_soundex(w), [])):
             r = difflib.SequenceMatcher(None, w, c).ratio()
             if r >= need:
                 meaning = _drawable(c)
@@ -199,9 +152,7 @@ def _guess(words: list[str]) -> str:
 def clean_text(text: str, marks: bool = False) -> str:
     """lower case, umlauts as ae/oe/ue/ss, only letters and apostrophes; with marks the ends of sentences and clauses
     stay as ' . ', so a describing word never reaches over them ('shining bright. Pirate ship')"""
-    t = text.lower()
-    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
-        t = t.replace(a, b)
+    t = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()     # café -> cafe
     if marks:
         t = re.sub(r"[.,!?;:]+", " . ", t)
     return " ".join(re.sub(r"[^a-z'. ]" if marks else r"[^a-z' ]", " ", t).split())
@@ -252,8 +203,9 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
     short = len(content) <= 2          # a short call: an unknown or misheard word may count
     alone = len({w for w in words if w != "."}) == 1     # said alone, a word that is also a verb is the thing ('Bear!')
     out, unknown, pending, times = [], [], [], {}
-    prev_direct, prev, saying = False, "", False
+    prev_direct, prev, prev2, saying = False, "", "", False
     for i, w in enumerate(words):
+        prev2 = words[i - 2] if i >= 2 else ""      # 'a good rock': the article two words back
         after_is = prev in COPULA or prev.endswith(("'re", "'s", "'m"))
         nxt = words[i + 1] if i + 1 < len(words) else "."
         if "'" in w or w == ".":     # there's, i'm, don't; the end of a sentence
@@ -271,7 +223,7 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
             continue
         saying = False
         noun = known = _drawable(w)
-        if noun and w in VERBISH and not (prev in DETERMINERS or pending or alone):
+        if noun and w in VERBISH and not (prev in DETERMINERS or prev2 in DETERMINERS or pending or alone):
             noun = ""                # 'I can't bear', 'fly away'
         key = _key(noun)
         direct = bool(noun) and noun == w and _specific(key)     # the word itself, a particular thing
@@ -341,9 +293,9 @@ def subject_from(text: str, strict: bool = False, animals: bool = True, recent: 
                  now: float | None = None) -> str:
     """the one thing to draw for a line, or "".
     Speech: simply the first thing named (the microphone is a companion: what one says should come as said).
-    Song (recent given): among the particular things the one just sung wins (not yet in the reading before; the
-    song is read in overlapping windows), then the one sung more often; a line with only common things ('girl',
-    'fire', 'tonight') keeps the song's theme, the particular thing sung most often lately ('ninja')."""
+    Song (recent given): among the particular things the one just sung wins, of those the one the song had less of
+    (something new comes onto the screen); a line with only common things ('girl', 'fire', 'tonight') keeps the
+    song's theme, the particular thing sung most often lately ('ninja', 'coconut')."""
     c = candidates(text, strict, animals)
     if not c:
         return ""
@@ -356,7 +308,14 @@ def subject_from(text: str, strict: bool = False, animals: bool = True, recent: 
         recent.add(key, now, recent.per_reading * n)
     specific = [x for x in c if _specific(x[2])]
     if specific:
-        return max(specific, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) + 0.6 * recent.bonus(x[2], now))[0]
+        # the thing just sung, and of those the one the song had less of: something new sung comes onto the screen,
+        # the song's theme fills the lines without a thing of their own (below)
+        return max(specific, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) - 0.3 * recent.bonus(x[2], now))[0]
+    # no particular thing: a picture for a word just sung ('bling' is gold jewelry, 'love' a heart) before the theme;
+    # only common things ('girl', 'sky'): the song's theme
+    pictures = [x for x in c if x[2] in new and x[2] in _ABSTRACT and x[2] not in GENERIC]
+    if pictures:
+        return max(pictures, key=lambda x: x[1] - 0.3 * recent.bonus(x[2], now))[0]
     theme = recent.theme(now)
     if theme:
         return theme
@@ -430,11 +389,9 @@ class Ears:
     def __init__(self, models: Path, device: str = "cpu"):
         self.models = models
         self.device = device         # "cuda" or "cpu"
-        self.lang = None             # spoken language for Whisper (None: detect, English first, then German)
-        self.prefer = "en"           # kept for callers; the order below decides
         self.voice, self.music = Ring(), Ring()
         self.lock = threading.Lock()
-        self.state = {"speech": "off", "sounds": "off", "heard": "", "lang": "", "word": "", "word_at": 0.0,
+        self.state = {"speech": "off", "sounds": "off", "heard": "", "word": "", "word_at": 0.0,
                       "sound": "", "sound_label": "", "sound_p": 0.0, "sound_at": 0.0, "music": "", "music_p": 0.0,
                       "sound_rank": 1, "speech_ms": None, "clap_ms": None, "speech_at": 0.0, "sung": "",
                       "lyric": "", "lyric_at": 0.0, "raw": {"voice": "", "music": ""}, "counts": {}}
@@ -442,9 +399,9 @@ class Ears:
         self.beat_at = 0.0           # the last beat of the music (set by the engine): no noise events while it plays
         self.wanted = {"voice": False, "sounds": True, "music": False, "lyrics": False}
         self._genre_p = None         # smoothed probabilities of the music families
-        self._song = Recent(per_reading=SONG_STEP / SONG_WINDOW)     # things sung lately
-        self._song_lang = (None, 0.0)                                 # the song's language and when it was found
-        self._sung = []              # (time, words) of the last readings of the song
+        self._song = Recent()        # things sung lately, each sung word once
+        self._sung = []              # (time, words) of the words counted in the song lately
+        self._song_ear = None        # lyrics.SongEar: the voice split off the music, read by Whisper
         self._whisper = None
         self._clap = None
         self._whisper_lock, self._clap_lock = threading.Lock(), threading.Lock()
@@ -489,10 +446,29 @@ class Ears:
 
     # ---- loading
     def preload(self) -> None:
-        """Whisper and CLAP right away: their graphics memory has to be in place before Jeveration decides where its
-        word table goes, and the first word should not wait for CUDA to set up its kernels"""
-        self._load_whisper()
-        self._load_clap()
+        """Whisper, the voice separation and CLAP right away: their graphics memory has to be in place before
+        Jeveration decides where its word table goes, and the first word should not wait for CUDA to set up its
+        kernels"""
+        for name, load in (("Whisper", self._load_whisper), ("voice separation", lambda: self._song_reader().load()),
+                           ("CLAP", self._load_clap)):
+            try:
+                load()
+            except Exception as e:   # one that does not load does not stop the others; the page shows why
+                traceback.print_exc()
+                self._set(ear_error=f"{name}: {type(e).__name__}: {e}"[:300])
+
+    def _song_reader(self):
+        """the reader of the song's words (created on first use)"""
+        if self._song_ear is None:
+            from lyrics import SongEar
+            self._song_ear = SongEar(modelfiles.ear_dirs(self.models)["separator"],
+                                     whisper=lambda: self._whisper or self._load_whisper(), device=self.device)
+        return self._song_ear
+
+    @property
+    def song_log(self):
+        """the last readings of the song (GET /lyrics): what Whisper heard, the words counted and dropped, and why"""
+        return self._song_ear.log if self._song_ear else []
 
     def _load_whisper(self):
         with self._whisper_lock:
@@ -502,10 +478,10 @@ class Ears:
                 from faster_whisper.vad import get_speech_timestamps
                 gpu = self.device == "cuda"
                 model = WhisperModel(str(modelfiles.ear_dirs(self.models)["whisper"]), device="cuda" if gpu else "cpu",
-                                     compute_type="float16" if gpu else "int8", cpu_threads=4)
+                                     compute_type="int8_float16" if gpu else "int8", cpu_threads=4)
                 noise = (np.random.default_rng(0).standard_normal(VAD_RATE) * 0.01).astype(np.float32)
                 get_speech_timestamps(noise)
-                list(model.transcribe(noise, task="translate", language="en", beam_size=1, vad_filter=False,
+                list(model.transcribe(noise, task="transcribe", language="en", beam_size=1, vad_filter=False,
                                       without_timestamps=True)[0])
                 self._whisper = model
                 self._set(speech="listening")
@@ -541,10 +517,22 @@ class Ears:
                 self._set(sounds="listening")
             return self._clap
 
+    def drop_whisper(self) -> None:
+        """let go of Whisper (its graphics memory) while no words are wanted; it loads again when they are"""
+        with self._whisper_lock:
+            if self._whisper is None:
+                return
+            self._whisper = None
+        if self._song_ear:
+            self._song_ear.drop()
+        self._set(speech="off")
+
     def park(self) -> None:
-        """let go of Whisper and CLAP (their graphics memory); preload() brings them back"""
+        """let go of Whisper, the voice separation and CLAP (their graphics memory); preload() brings them back"""
         with self._whisper_lock:
             self._whisper = None
+        if self._song_ear:
+            self._song_ear.drop()
         with self._clap_lock:
             self._clap = None
         self._set(speech="off", sounds="off")
@@ -557,24 +545,28 @@ class Ears:
         return _unit(c["torch"], c["model"].get_audio_features(**inp)).float()
 
     # ---- words
-    def _language(self, model, clip: np.ndarray):
-        """English first, then German, then the others: a word or two is often taken for some
-        other language, so another one only counts when Whisper is sure of it"""
-        if self.lang:
-            return self.lang
-        try:
-            lang, p, probs = model.detect_language(clip)
-        except Exception:
-            return None
-        if lang in ("en", "de"):
-            return lang
-        probs = dict(probs)
-        if p >= 0.8 and probs.get("en", 0.0) < 0.1 and probs.get("de", 0.0) < 0.1:
-            return lang
-        return "en" if probs.get("en", 0.0) >= 0.5 * probs.get("de", 0.0) else "de"
+    def _sung_words(self, words: list[dict]) -> None:
+        """words counted in the song (lyrics.SongEar): the thing to draw from the line just sung, or the song's
+        theme between verses"""
+        ear, now = self._song_ear, time.time()
+        text = ear.text if ear else ""
+        with self.lock:
+            self.state["raw"]["music"] = text[:120]
+        if text:
+            self._set(sung=text, sung_at=now)
+        if not words:
+            return
+        line = " ".join(w["word"] for w in words)
+        self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, {w["word"] for w in words})]
+        phrase = subject_from(clean_text(line, marks=True), strict=True, animals=self.wanted["sounds"],
+                              recent=self._song, now=now)
+        if ear and ear.log:
+            ear.log[-1]["picked"] = phrase
+        if phrase:
+            self._set(lyric=phrase, lyric_at=now)
 
     def _heard(self, text: str, source: str = "voice") -> None:
-        """a transcription: from the microphone (voice) a spoken word, from the music a sung one"""
+        """a transcription from the microphone: a spoken word (the song's words come through _sung_words)"""
         clean = clean_text(text)
         with self.lock:
             self.state["raw"][source] = text[:120]
@@ -582,26 +574,15 @@ class Ears:
             return
         now = time.time()
         marked = clean_text(text, marks=True)
-        if source == "music":
-            self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, set(clean.split()))]
-            self._set(sung_at=now)
-        elif self._sung and any(set(clean.split()) & words - STOP for t, words in self._sung):
+        if self._sung and any(set(clean.split()) & words - STOP for t, words in self._sung):
             # the microphone heard the song (it was in the system sound a moment ago): not the user's own word
             with self.lock:
                 self.state["raw"][source] = "(" + text[:110] + ")"
             return
-        if source == "music":
-            phrase = subject_from(marked, strict=True, animals=self.wanted["sounds"], recent=self._song, now=now)
-        else:
-            phrase = subject_from(marked, animals=self.wanted["sounds"])
-        if source == "voice":
-            self._set(heard=text, speech_at=now)
-            if phrase:   # also the same word again: it comes back when the music had taken over in between
-                self._set(word=phrase, word_at=now)
-        else:
-            self._set(sung=text)
-            if phrase:
-                self._set(lyric=phrase, lyric_at=now)
+        phrase = subject_from(marked, animals=self.wanted["sounds"])
+        self._set(heard=text, speech_at=now)
+        if phrase:   # also the same word again: it comes back when the music had taken over in between
+            self._set(word=phrase, word_at=now)
 
     def _read(self, model, vad, ring: Ring, k: dict, partial_every: float):
         """the next utterance of one input, or None: Whisper only runs when the voice activity detector hears speech
@@ -644,61 +625,23 @@ class Ears:
         clip = a16[max(0, s0 - pad): s1 + pad]
         opts = {"beam_size": 5} if call else {"beam_size": 1}
         t = time.perf_counter()
-        lang = self._language(model, clip)
-        segs, info = model.transcribe(clip, task="translate", language=lang, vad_filter=False,
-                                      without_timestamps=True, condition_on_previous_text=False, **opts)
+        segs, _ = model.transcribe(clip, task="transcribe", language="en", vad_filter=False,
+                                   without_timestamps=True, condition_on_previous_text=False, **opts)
         text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
-        if (ring is self.voice and self.lang is None and len(clip) < 2.5 * VAD_RATE
-                and not subject_from(clean_text(text, True), strict=True, animals=self.wanted["sounds"])):
-            # a short call that gave no thing: English first, then German, so try the other one
-            other = "de" if lang == "en" else "en"
-            segs, _ = model.transcribe(clip, task="translate", language=other, vad_filter=False,
-                                       without_timestamps=True, condition_on_previous_text=False, **opts)
-            again = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
-            if subject_from(clean_text(again, True), strict=True, animals=self.wanted["sounds"]):
-                text, lang = again, other
         k["read"] += 1
-        self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)
+        self._set(speech_ms=round((time.perf_counter() - t) * 1000))
         if ended:
             k["done"] = start + min(len(a16), s1 + pad) * 3
         else:
             k["partial_at"] = time.time()
         return text
 
-    def _read_song(self, model, k: dict):
-        """words sung in the system audio: Silero hears speech, not singing over a band (it opened for 4 % of the
-        checks), so Whisper reads the last SONG_WINDOW seconds every SONG_STEP; parts Whisper itself takes for no
-        speech are dropped, and only known things that can be drawn count (strict, in _heard). A song keeps its
-        language: it is found again only every 20 s, which saves Whisper one pass on every reading."""
-        now = time.time()
-        if now - k["partial_at"] < SONG_STEP:
-            return None
-        win, _ = self.music.since(self.music.pos - int(SONG_WINDOW * RATE))
-        if len(win) < 2 * RATE:
-            return None
-        peak = float(np.abs(win).max())
-        if peak < 0.004:
-            return None
-        k["partial_at"] = now
-        a16 = to16k(win) * min(0.5 / peak, 30.0)
-        t = time.perf_counter()
-        lang, found = self._song_lang
-        if lang is None or now - found > 20.0 or self.lang:
-            lang = self._language(model, a16)
-            self._song_lang = (lang, now)
-        segs, info = model.transcribe(a16, task="translate", language=lang, beam_size=1, vad_filter=False,
-                                      without_timestamps=True, condition_on_previous_text=False)
-        text = " ".join(x.text.strip() for x in segs if x.no_speech_prob < 0.6).strip()
-        k["read"] += 1
-        self._set(speech_ms=round((time.perf_counter() - t) * 1000), lang=lang or info.language)
-        return text
-
     def _speech_loop(self) -> None:
         from faster_whisper.vad import VadOptions
 
         vad = VadOptions(threshold=0.45, min_speech_duration_ms=120, min_silence_duration_ms=250, speech_pad_ms=100)
-        # the microphone every 0.2 s; the music (singing) less often, a song is read every 2 s at most
-        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.3, 2.0)]
+        # the microphone every 0.2 s; the song is read every lyrics.STEP seconds (checked every 0.2 s)
+        inputs = [("voice", self.voice, 0.2, 1.0), ("music", self.music, 0.2, 0.0)]
         keep = {name: {"checked": 0, "done": 0, "partial_at": 0.0, "next": 0.0, "vad": 0, "hits": 0, "read": 0}
                 for name, *_ in inputs}
         with self.lock:
@@ -711,13 +654,22 @@ class Ears:
                     on = self.wanted["voice"] if name == "voice" else self.wanted["lyrics"]
                     if not on:
                         k["checked"] = k["done"] = ring.pos
+                        if name == "music" and self._song_ear:
+                            self._song_ear.last_pos = None      # start fresh when the song comes back
                         continue
                     if time.time() < k["next"]:
                         continue
                     k["next"] = time.time() + every
+                    if name == "music":
+                        words = self._song_reader().step(ring)
+                        if words is not None:
+                            k["read"] += 1
+                            e = self._song_ear.log[-1] if self._song_ear.log else {}
+                            self._set(speech_ms=e.get("ms_split", 0) + e.get("ms_read", 0))
+                            self._sung_words(words)
+                        continue
                     model = self._whisper or self._load_whisper()
-                    text = (self._read_song(model, k) if name == "music"
-                            else self._read(model, vad, ring, k, partial_every))
+                    text = self._read(model, vad, ring, k, partial_every)
                     if text is not None:
                         self._heard(text, name)
                 except Exception as e:

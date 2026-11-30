@@ -137,7 +137,10 @@ PICTURES = {
     "smile": "smiling face", "smiles": "smiling faces", "god": "golden rays of light from the clouds",
     "blood": "red liquid splash", "club": "nightclub", "police": "police lights", "fight": "boxing gloves",
     "fighter": "boxer", "champion": "golden trophy", "champions": "golden trophy", "highway": "highway at night",
-    "lights": "neon lights", "wings": "angel wings", "gold": "gold bars",
+    "lights": "neon lights", "wings": "angel wings", "gold": "gold bars", "bling": "sparkling gold jewelry",
+    "buddha": "golden buddha statue", "chopstick": "chopsticks", "chopsticks": "chopsticks",
+    "boogie": "dancer", "loco": "swirling vortex", "crazy": "swirling vortex", "drink": "cocktail",
+    "drinks": "cocktails",
 }
 
 # common in songs and little to draw on their own: a more particular thing in the same line wins
@@ -155,24 +158,23 @@ storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hop
 DETERMINERS = set("""a an the my your his her its our their this that these those some every no one two three four
 five many few several each another""".split())
 
-# animal sounds and other noises said as words: Whisper writes "Woof!" or keeps "Wuff wuff" (German, untranslated)
+# animal sounds and other noises said as words ("Woof!")
 ONOMATOPOEIA = {
-    **dict.fromkeys(["woof", "woofwoof", "wuf", "wuff", "wau", "wauwau", "waff", "bark", "barking", "arf", "ruff",
-                     "yap"], "dog"),
-    **dict.fromkeys(["meow", "miaow", "miau", "mau", "miao", "purr", "schnurr"], "cat"),
-    **dict.fromkeys(["quack", "quak"], "duck"), **dict.fromkeys(["moo", "muh"], "cow"),
-    **dict.fromkeys(["oink", "grunz"], "pig"), **dict.fromkeys(["baa", "bah", "maeh"], "sheep"),
-    **dict.fromkeys(["tweet", "chirp", "cheep", "piep", "tschilp"], "bird"), "kikeriki": "rooster",
-    **dict.fromkeys(["neigh", "wieher"], "horse"), **dict.fromkeys(["roar", "grr", "grrr", "raar"], "lion"),
-    "ribbit": "frog", **dict.fromkeys(["buzz", "bzz", "bzzz", "summ"], "bee"), **dict.fromkeys(["hoot", "uhu"], "owl"),
-    **dict.fromkeys(["awoo", "auuu", "howl"], "wolf"), **dict.fromkeys(["hiss", "zisch"], "snake"),
-    "kuckuck": "cuckoo", "cuckoo": "cuckoo", **dict.fromkeys(["honk", "tuut"], "car"),
-    **dict.fromkeys(["boom", "bumm", "bang", "peng", "kaboom", "wumms"], "explosion"),
-    **dict.fromkeys(["choo", "tschu"], "steam train"), **dict.fromkeys(["ding", "dong", "bim", "bam"], "bell"),
+    **dict.fromkeys(["woof", "woofwoof", "bark", "barking", "arf", "ruff", "yap"], "dog"),
+    **dict.fromkeys(["meow", "miaow", "purr"], "cat"), "quack": "duck", "moo": "cow", "oink": "pig", "baa": "sheep",
+    **dict.fromkeys(["tweet", "chirp", "cheep"], "bird"), "neigh": "horse", **dict.fromkeys(["roar", "grr", "grrr"], "lion"),
+    "ribbit": "frog", **dict.fromkeys(["buzz", "bzz", "bzzz"], "bee"), "hoot": "owl",
+    **dict.fromkeys(["awoo", "howl"], "wolf"), "hiss": "snake", "cuckoo": "cuckoo", "honk": "car",
+    **dict.fromkeys(["boom", "bang", "kaboom"], "explosion"), "choo": "steam train", **dict.fromkeys(["ding", "dong"], "bell"),
 }
+
+# another name for a thing that can be drawn ('coco' in a song is a coconut)
+SYNONYMS = {"coco": "coconut", "cocos": "coconuts", "kitty": "cat", "kitties": "cats", "doggy": "dog", "doggie": "dog",
+            "puppies": "puppies", "bunnies": "bunnies", "birdie": "bird", "choo-choo": "steam train"}
 
 # two words that are one thing (the second is often also a verb or a common word): read as one
 COMPOUNDS = {
+    "coco nut": "coconut", "cocoa nut": "coconut", "coco nuts": "coconuts", "cocoa nuts": "coconuts",
     "pirate ship": "pirate ship", "space ship": "spaceship", "rocket ship": "rocket", "star ship": "starship",
     "war ship": "warship", "teddy bear": "teddy bear", "polar bear": "polar bear", "fire truck": "fire truck",
     "fire engine": "fire truck", "fire dragon": "fire dragon", "ice cream": "ice cream", "hot dog": "hot dog",

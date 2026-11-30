@@ -67,7 +67,7 @@ from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, Ears  # noqa: E402
 from themes import THEMES, subject_for  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -112,8 +112,8 @@ STYLES = {
 # Music mode without a style detector yet: subjects by the energy of the music
 DEFAULTS = {
     "order": "speech",        # what becomes the subject: speech = speech, then my subjects at random (the default:
-                              # sounds misfired in music); all = speech, then sounds, then my subjects; none = only
-                              # my subjects (no listening)
+                              # sounds misfired in music); all = speech, then sounds, then my subjects; none = no
+                              # words at all, Whisper off the card: the music's subjects (or my own)
     "subjects": [],           # my subjects (one per line in the page): between words and sounds they come at random
     "style": "auto",          # the look; auto follows the music style
     "speed": 0.2,             # morph progress per picture (1 = a new seed every picture)
@@ -121,13 +121,11 @@ DEFAULTS = {
     "cuts": "random",         # jump to a new picture on a beat: off, random (about every third beat) or every
     "change_beats": 6,        # a new subject after about so many beats (at random between half and one and a half)
     "paused": False,
-    "lang": "auto",           # spoken language for Whisper: auto (preferring the page's language) or de, en ...
     "ui": "en",               # the page's language, de or en
     "system": False,          # also record what plays on this PC (capture.py)
     "system_device": "",      # the output device to record; empty = the default one
     "sens": 1.0,              # sensitivity of the level analysis of the system audio
 }
-FALLBACK_SUBJECT = "a glowing translucent jellyfish"
 MIN_HOLD_S = 1.0      # a recognized word or sound stays at least this long
 BLOCK_S = 6.0         # a noise (not an animal) does not push away a word or an animal younger than this
 STALE_S = 3.0         # an event that had to wait longer than this is dropped
@@ -155,8 +153,6 @@ def clean(raw: dict, base: dict) -> dict:
             s["order"] = raw["order"]
         if isinstance(raw.get("subjects"), list):
             s["subjects"] = [str(x).strip()[:200] for x in raw["subjects"] if str(x).strip()][:60]
-        if isinstance(raw.get("lang"), str) and (raw["lang"] == "auto" or 2 <= len(raw["lang"]) <= 3):
-            s["lang"] = raw["lang"]
         if raw.get("ui") in ("de", "en"):
             s["ui"] = raw["ui"]
         if raw.get("style") in STYLES or raw.get("style") == "auto":
@@ -182,6 +178,12 @@ def clean(raw: dict, base: dict) -> dict:
     return s
 
 
+# graphics memory the ears take only while they work (the voice separation and Whisper fetch their working memory
+# when they compute): kept free before Jeveration's word table goes onto the card. With 0.6 GB only, the card ran
+# over 16 GB, Windows moved memory to the RAM, and everything slowed down to 0.8 pictures/s.
+EAR_RESERVE_GIB = 1.0
+
+
 def free_gib() -> float:
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
@@ -198,7 +200,27 @@ def free_gib() -> float:
 # under autocast(bfloat16) anyway, so their linear layers go to the card in bfloat16; Qwen's word table stays in system
 # RAM and goes onto the card as a copy only when there is room. The pixels are the same as with the project's pipeline.
 
-def _load(torch, dirs: dict):
+def merge_lora(torch, model) -> int:
+    """Jeveration's LoRA adapters (rank 256 on every linear layer of the backbone, kept in fp32: 1.82 GB on the card,
+    and two extra fp32 matrix products per layer for every picture) folded into the backbone's bf16 weights once:
+    W' = W + scale * B A. The same network, rounded once to bf16. Returns how many layers."""
+    from jeveration.backbone import LoRALinear
+    n = 0
+    with torch.no_grad():
+        for parent in list(model.lm.modules()):
+            for name, child in list(parent.named_children()):
+                if isinstance(child, LoRALinear):
+                    w = child.base.weight
+                    delta = (child.lora_B.float() @ child.lora_A.float()) * child.scale
+                    w.copy_((w.float() + delta.to(w.device)).to(w.dtype))
+                    setattr(parent, name, child.base)
+                    n += 1
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return n
+
+
+def _load(torch, dirs: dict, merge: bool = True):
     import warnings
 
     from jeveration import pipeline as jp
@@ -223,6 +245,17 @@ def _load(torch, dirs: dict):
             if isinstance(m, torch.nn.Linear) and m.weight.dtype == torch.float32:
                 m.to(torch.bfloat16)
 
+    def rest_bf16(module):
+        """all other fp32 weights too (convolutions, attention projections, embeddings), except the norms, which
+        autocast keeps in fp32: autocast computes them in bf16 anyway. 0.36 GB less with the CLIP text tower, the
+        pictures 50 to 56 dB PSNR from before (invisible in 8 bit)"""
+        norms = (torch.nn.LayerNorm, torch.nn.GroupNorm, torch.nn.BatchNorm2d)
+        for m in module.modules():
+            if not isinstance(m, norms):
+                for p in m.parameters(recurse=False):
+                    if p.dtype == torch.float32:
+                        p.data = p.data.to(torch.bfloat16)
+
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
@@ -239,10 +272,13 @@ def _load(torch, dirs: dict):
     if left:
         warnings.warn(f"{len(left)} linear-attention kernel(s) keep their autotuning")
     lat_mean, lat_std = model.load_weights(str(dirs["jeveration"] / "jeveration.pt"))
+    if merge:
+        merge_lora(torch, model)
     tok = jp.load_text_tokenizer(str(dirs["qwen"]))
     codec = jp.ImageCodec(str(dirs["tatitok"]), str(dirs["clip"]))
     codec.load_decoder(str(dirs["jeveration"] / "decoder512.pt"))
-    linear_bf16(codec.decoder)
+    rest_bf16(codec.decoder)
+    codec.clip.to(torch.bfloat16)      # the CLIP text tower: once per prompt (cached), its output goes on in fp32
     codec.to(dev)
     model.set_codebook(codec.codebook, lat_mean, lat_std)
     pipe = jp.JeverationPipeline.__new__(jp.JeverationPipeline)
@@ -262,7 +298,7 @@ def _load(torch, dirs: dict):
     pipe.tg_cache = cache
     torch.cuda.empty_cache()
     emb = lm.embed_tokens
-    if free_gib() >= emb.table.numel() * emb.table.element_size() / 2**30 + 0.6:
+    if free_gib() >= emb.table.numel() * emb.table.element_size() / 2**30 + 0.6 + (EAR_RESERVE_GIB if EARS else 0):
         emb.on_gpu = emb.table.to(dev)
     return pipe
 
@@ -353,7 +389,7 @@ class Engine:
     def __init__(self):
         self.lock = threading.Condition()
         self.settings = dict(DEFAULTS)
-        self.features = {"energy": 0.0, "bass": 0.0, "mid": 0.0, "treble": 0.0, "bpm": 0.0, "beats": 0}
+        self.features = {"energy": 0.0, "bass": 0.0, "mid": 0.0, "treble": 0.0, "bpm": 0.0, "beats": 0, "drops": 0}
         self.frame = None           # bytes, raw RGBA (the alpha cuts the subject out)
         self.frame_id = 0
         self.info = {"state": "starting", "error": None, "ms": None, "gen_fps": None, "prompt": "", "shown": "",
@@ -365,6 +401,7 @@ class Engine:
         self._base = None           # the subject as listed, before colour and material were added
         self._recent = collections.deque(maxlen=60)   # the things of the last subjects: not again right away
         self._mode = None
+        self._force_new = False     # a drop: a new subject right away
         self._var_key = None        # the subject the current variation belongs to
         self._var_subject = ""      # ... with its colour and material
         self._var_look = None       # ... and its look
@@ -394,6 +431,11 @@ class Engine:
                 except (TypeError, ValueError):
                     pass
             try:
+                # a drop the page heard (the energy jumped after a quieter stretch): a new subject and a cut
+                self.features["drops"] += max(0, min(int(raw.get("drops", 0)), 4))
+            except (TypeError, ValueError):
+                pass
+            try:
                 n = max(0, min(int(raw.get("beats", 0)), 16))
                 self.features["beats"] += n
                 if n:
@@ -413,17 +455,15 @@ class Engine:
         """between words and sounds: my subjects at random, else those of the music style, else by energy; a new one
         every change_beats beats (or after 20 s without beats)"""
         own = s["subjects"]
-        mode = "mine" if own else ("none" if s["order"] == "none" else "music")
+        mode = "mine" if own else "music"
         beats = f["beats"]
         stale = (self._subject is None or beats - self._beats_at_subject >= self._subject_beats
                  or (time.time() - self._subject_since > 12 and beats == self._beats_at_subject))
-        if stale or mode != self._mode or (own and self._base not in own):
-            self._mode = mode
+        if stale or self._force_new or mode != self._mode or (own and self._base not in own):
+            self._mode, self._force_new = mode, False
             if mode == "mine":
                 last = list(self._recent)[-min(60, max(1, len(own) * 2 // 3)):]
                 self._base = key = random.choice([x for x in own if x not in last] or own)
-            elif mode == "none":
-                self._base = key = FALLBACK_SUBJECT
             else:
                 # the music's subjects: the style's own list, its templates on any creature or thing, or anything of
                 # the library (themes.py: thousands per style), the things of the last 60 not again
@@ -573,7 +613,7 @@ class Engine:
                 finally:
                     m.visual = vis
                 pipe.codec.to(dev)
-                if free_gib() >= table_gib + 0.6:
+                if free_gib() >= table_gib + 0.6 + (EAR_RESERVE_GIB if EARS else 0):
                     m.lm.embed_tokens.on_gpu = m.lm.embed_tokens.table.to(dev)
             self.info.update(state="warming up", table_on_gpu=pipe.model.lm.embed_tokens.on_gpu is not None)
 
@@ -594,7 +634,7 @@ class Engine:
             sa, ta = new_state()
             sb, tb = new_state()
             alpha = 0.0
-            last_beats, times = 0, []
+            last_beats, last_drops, times = 0, 0, []
             parked = False
             # one picture before anyone watches: Triton translates its kernels on the first call (about 3 s)
             with torch.inference_mode():
@@ -612,12 +652,12 @@ class Engine:
                     no_viewer = time.time() - self.last_viewer > VIEWER_TIMEOUT
                     idle = s["paused"] or no_viewer
                     if EARS:
-                        EARS.lang = None if s["lang"] == "auto" else s["lang"]
-                        EARS.prefer = s["ui"]
                         EARS.beat_at = self.last_beat_at
                         EARS.want(voice=not idle and s["order"] != "none", sounds=s["order"] == "all",
                                   music=not idle and (s["order"] != "none" or s["style"] == "auto"),
                                   lyrics=not idle and s["order"] != "none" and s["system"])
+                        if s["order"] == "none":
+                            EARS.drop_whisper()     # no words at all: Whisper off the card
                     if SYSAUDIO:
                         SYSAUDIO.set(s["system_device"] if s["system"] and not no_viewer else None)
                     if idle:
@@ -653,6 +693,9 @@ class Engine:
                     new_beats = f["beats"] - last_beats
                     last_beats = f["beats"]
                     cut = new_beats > 0 and (s["cuts"] == "every" or (s["cuts"] == "random" and random.random() < 0.33))
+                    if f["drops"] != last_drops:
+                        # a drop: a new subject and a cut to it at once
+                        last_drops, cut, self._force_new = f["drops"], True, True
                     if cut:
                         self._revary = True
                     subject, text = self._prompt(s, f)
@@ -748,6 +791,9 @@ class Handler(BaseHTTPRequestHandler):
                                    "ears": EARS.snapshot() if EARS else None})
         if u.path == "/live" and SYSAUDIO:
             return self._live()
+        if u.path == "/lyrics":
+            # the last readings of the song: what Whisper wrote and dropped, and the subject taken
+            return self._json(list(EARS.song_log) if EARS else [])
         if u.path == "/devices":
             try:
                 return self._json({"outputs": output_devices()})

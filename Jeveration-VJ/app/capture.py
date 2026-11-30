@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 import time
 import traceback
+import warnings
 from collections import deque
 
 import numpy as np
@@ -25,6 +26,7 @@ except Exception as e:  # no soundcard, or no audio service
     SC_ERROR = str(e)
 
 RATE = 48000
+warnings.filterwarnings("ignore", message="data discontinuity in recording")   # soundcard: a short gap, not an error
 STEP = 800          # 60 analysis steps per second, like the page's render loop
 N_FFT = 2048
 
@@ -145,7 +147,9 @@ class SystemAudio:
             mic = sc.get_microphone(id=name, include_loopback=True)
             an = Analyzer()
             pcm, pcm_n = [], 0
-            with mic.recorder(samplerate=RATE, channels=2, blocksize=STEP) as rec:
+            # 100 ms of buffer, read in steps of 800 samples: a busy moment (the singing is read in the same
+            # process) no longer leaves gaps ('data discontinuity in recording' with 17 ms of buffer)
+            with mic.recorder(samplerate=RATE, channels=2, blocksize=RATE // 10) as rec:
                 with self.cond:
                     if self._run == run:
                         self.live.update(active=True, device=name, error=None, beats=0, bpm=0)
