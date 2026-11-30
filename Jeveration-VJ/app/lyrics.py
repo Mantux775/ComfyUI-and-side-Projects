@@ -88,7 +88,7 @@ class SongEar:
         self.last_pos = None                      # ring position of the last step
         self.read_at = -1e9                       # the song's clock at the last reading
         self.ms_split = 0                         # separation time since the last reading
-        self.reading = False                      # Whisper is reading: Jeveration waits with its next picture
+        self.reading = False                      # separating or reading: Jeveration waits with its next picture
         self.prev = []                            # (time, word) of the reading before
         self.counted = collections.deque(maxlen=300)   # (time, word) already counted
         self.log = collections.deque(maxlen=80)   # the last readings, for GET /lyrics
@@ -149,7 +149,14 @@ class SongEar:
         with self._lock:
             if self._net is None:
                 return None
-            v44 = self._split(x44)
+            # Jeveration waits with its next picture meanwhile, as while Whisper reads: with Jeveration at 8 pictures/s
+            # (CUDA graphs) the separation took 0.45 to 0.85 s per reading and a reading 0.98 instead of 0.58 s in
+            # all; a CUDA stream of the highest priority for the separation changed nothing
+            self.reading = True
+            try:
+                v44 = self._split(x44)
+            finally:
+                self.reading = False
         v16, m16 = resample(v44, SEP_RATE, ASR_RATE), resample(x, RATE, ASR_RATE)
         self.ms_split += round((time.perf_counter() - t0) * 1000)
         self._append(v16[-n16:], m16[-n16:])

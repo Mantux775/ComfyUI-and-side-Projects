@@ -1,9 +1,9 @@
 """Listening for Jeveration-VJ: words and sounds from the microphone, the music style from the music.
 
 Two inputs, each kept as the last 30 s at 48 kHz (the rate CLAP expects; Whisper gets 16 kHz):
-- voice: the microphone. It always listens, also while the demo beat or music from the PC plays: spoken words become
+- voice: the microphone. It always listens, also while music from the PC plays: spoken words become
   the subject (faster-whisper, English only), and so do sounds such as a barking dog (CLAP).
-- music: what plays (the sound of this PC, recorded by capture.py, or the page's demo beat and microphone): its style
+- music: what plays (the sound of this PC, recorded by capture.py, or the microphone in the room): its style
   (techno, jazz, ambient ...) chooses subjects and look (CLAP).
 
 Both models run on the graphics card when there is one: on an 8-core CPU Whisper small took 6-8 s for a sentence and
@@ -16,6 +16,7 @@ from __future__ import annotations
 import collections
 import difflib
 import math
+import random
 import re
 import threading
 import time
@@ -26,13 +27,13 @@ from pathlib import Path
 import numpy as np
 
 import models as modelfiles
-from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, ONOMATOPOEIA, PICTURES, STOP,
+from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, NOT_A_THING, ONOMATOPOEIA, PICTURES, STOP,
                    SYNONYMS, VERBISH)
 
 RATE = 48000
 KEEP_S = 30
 VAD_RATE = 16000
-LYRIC_EVERY = 1.0    # the things sung come one after the other, each at least this long (the engine holds one 1 s)
+LYRIC_EVERY = 3.0    # a thing sung stays at least this long (1 s felt too fast)
 LYRIC_STALE = 4.0    # a thing sung that had to wait longer than this is dropped: rather the next one than a late one
 
 # a sound label (what CLAP hears) -> the subject to draw
@@ -206,12 +207,13 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
     alone = len({w for w in words if w != "."}) == 1     # said alone, a word that is also a verb is the thing ('Bear!')
     out, unknown, pending, times = [], [], [], {}
     prev_direct, prev, prev2, saying = False, "", "", False
+    det = False                        # the last word before the describing ones was 'the', 'my', 'a' ...
     for i, w in enumerate(words):
         prev2 = words[i - 2] if i >= 2 else ""      # 'a good rock': the article two words back
         after_is = prev in COPULA or prev.endswith(("'re", "'s", "'m"))
         nxt = words[i + 1] if i + 1 < len(words) else "."
         if "'" in w or w == ".":     # there's, i'm, don't; the end of a sentence
-            pending, prev_direct, prev = [], False, w
+            pending, prev_direct, prev, det = [], False, w, False
             saying = w.endswith(("'re", "'s", "'m"))
             continue
         adj = _adjective(w)
@@ -244,10 +246,19 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
             score += min(0.4, 0.04 * max(0, len(noun.split()[-1]) - 4))
             if all(o[0] != phrase for o in out):
                 out.append((phrase, score, key))
+        elif (strict and det and not known and w.isalpha() and len(w) > 3 and w not in STOP and w not in NOT_A_THING
+              and not w.endswith(("ly", "ed"))):
+            # in a song, a word the lists do not know right after 'the', 'my', 'a' (maybe with describing words in
+            # between) is most likely a thing too ('the promise', 'a golden horizon'): Jeveration draws it as it is,
+            # the lists frame the pictures less; it is drawn carried by a thing (unknown_thing, words.CARRIERS)
+            phrase = " ".join(pending + [w])
+            times[w] = times.get(w, 0) + 1
+            if all(o[0] != phrase for o in out):
+                out.append((phrase, 1.0, w))
         elif (not known and w not in STOP and len(w) > 2 and not after_is      # 'you're beautiful' is not a thing
               and not (len(w) > 5 and w.endswith(("ing", "ed", "ly")))):
             unknown.append(" ".join(pending + [w]))
-        prev_direct, prev, pending = direct, w, []
+        prev_direct, prev, pending, det = direct, w, [], w in DETERMINERS
     if not out and not strict and short and unknown:
         found = _guess([w for w in content if not _adjective(w)])
         phrase = found or " ".join(unknown)      # a short call: 'vacuum cleaner' stays one thing
@@ -324,11 +335,33 @@ def subject_from(text: str, strict: bool = False, animals: bool = True, recent: 
     return max(c, key=lambda x: x[1] + (1.5 if x[2] in new else 0.0) + 0.6 * recent.bonus(x[2], now))[0]
 
 
-def things_sung(text: str, animals: bool = True, recent: Recent | None = None, now: float | None = None) -> list[str]:
-    """every thing of a sung line that can be drawn, in the order sung: the particular things and the pictures of
-    abstract words ('love' is a heart); a line with only common things ('girl', 'sky') keeps the song's theme, the
-    particular thing sung most often lately, or else its first common thing. Before, a reading gave one thing and the
-    others were lost: live about half of the things heard never became a picture."""
+def unknown_thing(phrase: str) -> bool:
+    """a thing the word lists do not know ('promise', 'golden horizon'): taken from a song because it came after 'the',
+    'my', 'a'; drawn carried by a thing (words.CARRIERS), not as it is"""
+    if not phrase or phrase in _ABSTRACT:
+        return False
+    head = phrase.split()[-1]
+    return not _drawable(head) and head not in DRAWABLE
+
+
+def said_word(text: str, phrase: str, key: str) -> str:
+    """the word that was sung or said for a thing: 'tonight' for the picture 'starry night sky' (the popup showed only
+    the picture, and the user looked for it in the song in vain); a thing that is itself a word stays as it is"""
+    if key not in _ABSTRACT:
+        return phrase
+    for w in re.findall(r"[a-z]+", text.lower()):
+        if _key(_drawable(w) or "-") == key:
+            return w
+    return phrase
+
+
+def things_sung(text: str, animals: bool = True, recent: Recent | None = None,
+                now: float | None = None) -> list[tuple[str, str]]:
+    """every thing of a sung line that can be drawn, in the order sung, as (thing, the word sung for it): the particular
+    things and the pictures of abstract words ('love' is a heart); a line with only common things ('girl', 'sky') keeps
+    the song's theme, the particular thing sung most often lately (word "": nothing new was sung), or else its first
+    common thing. Before, a reading gave one thing and the others were lost: live about half of the things heard never
+    became a picture."""
     c = candidates(text, strict=True, animals=animals)
     if not c:
         return []
@@ -338,12 +371,15 @@ def things_sung(text: str, animals: bool = True, recent: Recent | None = None, n
             recent.add(key, now, recent.per_reading * n)
     out = []
     for phrase, _, key, _ in c:
-        if (_specific(key) or (key in _ABSTRACT and key not in GENERIC)) and phrase not in out:
-            out.append(phrase)
+        if (_specific(key) or (key in _ABSTRACT and key not in GENERIC)) and phrase not in [p for p, _ in out]:
+            out.append((phrase, said_word(text, phrase, key)))
     if out:
+        # chance decides which of them comes first, not the order sung: the newest line replaces what waits, so the
+        # first one was nearly always the only one shown
+        random.shuffle(out)
         return out
     theme = recent.theme(now) if recent is not None else ""
-    return [theme or c[0][0]]
+    return [(theme, "")] if theme else [(c[0][0], said_word(text, c[0][0], c[0][2]))]
 
 
 def _drowned(ring: "Ring", win: np.ndarray, start: int, s0: int, s1: int) -> bool:
@@ -418,14 +454,15 @@ class Ears:
         self.state = {"speech": "off", "sounds": "off", "heard": "", "word": "", "word_at": 0.0,
                       "sound": "", "sound_label": "", "sound_p": 0.0, "sound_at": 0.0, "music": "", "music_p": 0.0,
                       "sound_rank": 1, "speech_ms": None, "song_ms": None, "clap_ms": None, "speech_at": 0.0, "sung": "",
-                      "lyric": "", "lyric_at": 0.0, "raw": {"voice": "", "music": ""}, "counts": {}}
+                      "lyric": "", "lyric_at": 0.0, "lyric_word": "", "word_said": "",
+                      "raw": {"voice": "", "music": ""}, "counts": {}}
         self.voice_at = 0.0          # the voice activity detector last heard speech (no noise events while talking)
         self.beat_at = 0.0           # the last beat of the music (set by the engine): no noise events while it plays
         self.wanted = {"voice": False, "sounds": True, "music": False, "lyrics": False}
         self._genre_p = None         # smoothed probabilities of the music families
         self._song = Recent()        # things sung lately, each sung word once
         self._sung = []              # (time, words) of the words counted in the song lately
-        self._lyric_queue = collections.deque(maxlen=12)   # (time sung, thing) waiting to be shown
+        self._lyric_queue = collections.deque(maxlen=12)   # (time sung, thing, word sung) waiting to be shown
         self._mic_reading = False
         self._song_ear = None        # lyrics.SongEar: the voice split off the music, read by Whisper
         self._whisper = None
@@ -456,8 +493,9 @@ class Ears:
 
     @property
     def reading(self) -> bool:
-        """Whisper reads the song or a call into the microphone right now: the engine waits a moment with its next
-        picture, so the words come sooner (next to Jeveration a reading took 0.8 s, alone 0.25 s)"""
+        """Whisper reads the song or a call into the microphone right now, or the voice is being split off the music:
+        the engine waits a moment with its next picture, so the words come sooner (next to Jeveration a reading took
+        0.8 s, alone 0.25 s; the separation next to Jeveration at 8 pictures/s 0.45 to 0.85 s per reading)"""
         return self._mic_reading or bool(self._song_ear and self._song_ear.reading)
 
     def want(self, voice: bool, music: bool, sounds: bool = True, lyrics: bool = False) -> None:
@@ -596,14 +634,20 @@ class Ears:
         self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, {w["word"] for w in words})]
         phrases = things_sung(clean_text(line, marks=True), animals=self.wanted["sounds"], recent=self._song, now=now)
         if ear and ear.log:
-            ear.log[-1]["picked"] = phrases
+            ear.log[-1]["picked"] = [p for p, _ in phrases]
         with self.lock:
-            for p in phrases:
-                # the same thing again within a few seconds (a repeated line) is not queued twice
-                if any(q[1] == p for q in self._lyric_queue) or (p == self.state["lyric"]
-                                                                 and now - self.state["lyric_at"] < LYRIC_STALE):
-                    continue
-                self._lyric_queue.append((now, p))
+            # the same thing again within a few seconds (a repeated line) is not queued again
+            fresh = [(p, w) for p, w in phrases if not (p == self.state["lyric"]
+                                                         and now - self.state["lyric_at"] < LYRIC_STALE)]
+            new = [x for x in fresh if x[1]]
+            if new:
+                # the newest line wins:
+                # what earlier lines left waiting goes, with a thing shown 3 s it would only come late
+                self._lyric_queue.clear()
+                self._lyric_queue.extend((now, p, w) for p, w in new)
+            elif fresh and not self._lyric_queue:
+                # only the song's theme (nothing new sung): it keeps the subject, without pushing anything away
+                self._lyric_queue.append((now, *fresh[0]))
         self._advance_lyrics(now)
 
     def _advance_lyrics(self, now: float) -> None:
@@ -614,7 +658,7 @@ class Ears:
             while self._lyric_queue and now - self._lyric_queue[0][0] > LYRIC_STALE:
                 self._lyric_queue.popleft()
             if self._lyric_queue:
-                self.state["lyric"] = self._lyric_queue.popleft()[1]
+                _, self.state["lyric"], self.state["lyric_word"] = self._lyric_queue.popleft()
                 self.state["lyric_at"] = now
 
     def _heard(self, text: str, source: str = "voice") -> None:
@@ -634,7 +678,7 @@ class Ears:
         phrase = subject_from(marked, animals=self.wanted["sounds"])
         self._set(heard=text, speech_at=now)
         if phrase:   # also the same word again: it comes back when the music had taken over in between
-            self._set(word=phrase, word_at=now)
+            self._set(word=phrase, word_at=now, word_said=said_word(marked, phrase, _key(phrase)))
 
     def _read(self, model, vad, ring: Ring, k: dict, partial_every: float):
         """the next utterance of one input, or None: Whisper only runs when the voice activity detector hears speech
@@ -752,8 +796,8 @@ class Ears:
                             quiet = float(p[len(SOUNDS):].max())
                             # An event must clearly beat talking, music and silence. While someone talks only an
                             # animal counts, and a surer one: a clap, a cough or footsteps then were the speaker.
-                            # While music plays, only an animal counts as well: CLAP took the demo beat's hi-hat
-                            # for "a clock ticking" again and again.
+                            # While music plays, only an animal counts as well: CLAP took a hi-hat for "a clock
+                            # ticking" again and again.
                             talking = now - self.voice_at < 2.5 or now - self.state["speech_at"] < 3.0
                             music = now - self.beat_at < 3.0
                             animal = i < len(SOUNDS) and labels[i] in ANIMALS

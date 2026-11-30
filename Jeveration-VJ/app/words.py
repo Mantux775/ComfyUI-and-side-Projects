@@ -101,8 +101,43 @@ bird animal insect water phone window watch bow pearl drone gun mother father br
 soldier army queen
 """.split())
 
+# The pictures of the most sung abstract words, each with alternatives: the engine draws one of them every time the word
+# comes (not one of the last two again): "feelings" came as butterflies every time. The recognition counts the first
+# one; the alternatives are only what is drawn.
+VARIANTS = {
+    "heart": ["heart", "red roses", "swans forming a heart", "heart-shaped balloon", "lovebirds", "heart made of roses"],
+    "colorful butterflies": ["colorful butterflies", "heart", "northern lights", "fireflies", "blooming lotus",
+                             "swirling rainbow ribbons"],
+    "starry night sky": ["starry night sky", "full moon", "city skyline at night", "shooting star", "crescent moon",
+                         "night owl"],
+    "dreamy clouds": ["dreamy clouds", "floating island", "dreamcatcher", "castle in the clouds", "hot air balloon"],
+    "rays of light": ["rays of light", "lighthouse", "lantern", "prism with a rainbow", "candle flame"],
+    "glowing spirit": ["glowing spirit", "phoenix", "angel wings", "lotus flower", "ghostly figure"],
+    "clock": ["clock", "hourglass", "pocket watch", "melting clock"],
+    "tree of life": ["tree of life", "blooming flower", "sprouting seedling", "butterfly leaving its cocoon"],
+    "planet earth": ["planet earth", "globe", "planet with rings"],
+    "musical notes": ["musical notes", "vinyl record", "headphones", "electric guitar", "piano keys", "boombox"],
+    "fireworks": ["fireworks", "confetti", "sparklers", "party balloons"],
+    "confetti": ["confetti", "disco ball", "party balloons", "fireworks"],
+    "flying bird": ["flying bird", "eagle in flight", "open birdcage", "paper plane", "kite"],
+    "broken heart": ["broken heart", "shattered glass heart", "wilted rose"],
+    "teardrop": ["teardrop", "rain on a window", "crying eye"],
+    "dark shadows": ["dark shadows", "raven", "haunted house", "black smoke"],
+    "golden clouds": ["golden clouds", "stairway into the clouds", "angel", "pearly gates"],
+    "lightning": ["lightning", "plasma ball", "tesla coil"],
+    "magic sparkles": ["magic sparkles", "magic wand", "crystal ball", "wizard hat"],
+    "red lips": ["red lips", "lipstick", "kissing lips"],
+    "golden coins": ["golden coins", "treasure chest", "stack of dollar bills", "diamond"],
+    "sun": ["sun", "sunflower", "sunrise over the sea"],
+    "sunrise": ["sunrise", "rooster", "steaming coffee cup"],
+    # "minds" came as the brain every time
+    "human brain": ["human brain", "maze", "light bulb", "spiral galaxy", "chess pieces", "thought bubbles"],
+}
+
 # Abstract words from songs and speech -> something to draw
 PICTURES = {
+    # often sung, missing before; plurals count by themselves
+    "feeling": "colorful butterflies", "emotion": "colorful butterflies", "mind": "human brain",
     "love": "heart", "lover": "two lovers", "lovers": "two lovers", "romance": "red roses", "passion": "red flames",
     "desire": "red flames", "kiss": "red lips", "kisses": "red lips", "hug": "two figures hugging",
     "heartbreak": "broken heart", "tears": "teardrop", "tear": "teardrop", "sadness": "rain clouds",
@@ -158,6 +193,20 @@ storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hop
 DETERMINERS = set("""a an the my your his her its our their this that these those some every no one two three four
 five many few several each another""".split())
 
+# A word from a song the lists do not know is carried by one of these things, at random: 'a glowing promise' came as
+# glowing letters in half of the cases (story, destiny, anthem, fortune too), 'a glowing lantern of promise' as a
+# picture every time (10 of 10)
+CARRIERS = ["lantern", "open book", "comet", "phoenix", "crystal ball", "feather", "hourglass", "compass", "golden key",
+            "rose", "glass jar", "candle", "music box", "paper boat", "kite", "dreamcatcher", "jellyfish", "lighthouse",
+            "butterfly", "crystal tree"]
+
+# Words after 'the', 'my', 'a' that are no thing to draw: in a song any other unknown word there becomes the picture
+NOT_A_THING = set("""end ends rest stuff point points reason reasons name names word words line lines place places
+moment moments minute minutes hour hours year years week weeks step steps lie lies problem problems question questions
+answer answers sense idea ideas plan plans help shame fault mistake mistakes number numbers matter fact case deal while
+edge middle bottom beginning ending other others best worst first last only next same whole half most more less least
+yeah yea ooh whoa hey mmm uh ah oh na la da ya yo""".split())
+
 # animal sounds and other noises said as words ("Woof!")
 ONOMATOPOEIA = {
     **dict.fromkeys(["woof", "woofwoof", "bark", "barking", "arf", "ruff", "yap"], "dog"),
@@ -181,6 +230,9 @@ COMPOUNDS = {
     "disco ball": "disco ball", "crystal ball": "crystal ball", "snow ball": "snowball", "fire ball": "fireball",
     "sea horse": "seahorse", "star fish": "starfish", "jelly fish": "jellyfish", "sword fish": "swordfish",
     "gold fish": "goldfish", "dragon fly": "dragonfly", "butter fly": "butterfly", "fire fly": "firefly",
+    # often sung, and Whisper writes them apart now and then
+    "heart beat": "heartbeat", "sun shine": "sunshine", "moon light": "moonlight", "star light": "starlight",
+    "butter flies": "butterflies", "fire flies": "fireflies",
     "light house": "lighthouse", "tree house": "treehouse", "dog house": "doghouse", "snow man": "snowman",
     "sun flower": "sunflower", "rain bow": "rainbow", "skate board": "skateboard", "sky scraper": "skyscraper",
     "space station": "space station", "black hole": "black hole", "shooting star": "shooting star",

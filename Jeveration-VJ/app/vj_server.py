@@ -2,14 +2,14 @@
 
 The GPU thread draws pictures in a loop and morphs between them: Jeveration starts every picture from a random state
 (128 tokens, 60 % masked, the rest codebook entries, a little noise). Mixing the states of two seeds linearly gives
-pictures in between that change step by step, so a seed walk turns into a smooth animation (measured: about 0.2 s per
-picture on an RTX 5060 Ti). The browser shows each new picture with a crossfade and adds warp, spin, zoom, flash and
+pictures in between that change step by step, so a seed walk turns into a smooth animation (measured on an RTX 5060 Ti:
+85 ms per picture with CUDA graphs, see GraphRenderer and PERFORMANCE.md; 128 ms the plain way). The browser shows each new picture with a crossfade and adds warp, spin, zoom, flash and
 kaleidoscope at 60 fps (index.html). Spoken words and sounds become the subject (listen.py), in between the user's
 own subjects or those of the music style come at random.
 
 Endpoints: GET / (the page), GET /frame?after=N (long poll: the next picture as raw RGB, 512 x 512), GET /status,
 POST /settings (JSON), POST /features (beats and levels, merged by the page), POST /audio (16-bit PCM, headers X-Rate
-and X-Kind: voice from the microphone, music from the demo beat). The sound of this PC is recorded here (capture.py):
+and X-Kind: voice from the microphone, music from the room without system audio). The sound of this PC is recorded here (capture.py):
 GET /devices lists the output devices, GET /live sends its levels and beats as server-sent events.
 
 Start with --open: the browser opens by itself once everything is loaded and a first picture is drawn.
@@ -40,6 +40,7 @@ sys.path.insert(0, str(APP))   # started with python -I (the start file does tha
 PORT = int(os.environ.get("VJ_PORT", "8136"))
 MODEL_ROOT = Path(os.environ.get("VJ_MODEL_ROOT", ROOT / "models"))   # own downloads; VJ_MODELS: a Jeveration folder
 PARK_AFTER_S = float(os.environ.get("VJ_PARK_AFTER_S", "300"))      # no page that long: free the graphics memory
+GRAPHS = os.environ.get("VJ_GRAPHS", "1") != "0"   # 0: every picture the plain way, without CUDA graphs (GraphRenderer)
 
 import models as modelfiles  # noqa: E402
 
@@ -65,9 +66,11 @@ import numpy as np  # noqa: E402
 
 from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, Ears  # noqa: E402
-from themes import THEMES, subject_for  # noqa: E402
+from themes import THEMES, similar_thing, subject_for, swap_thing  # noqa: E402
+from words import CARRIERS, VARIANTS  # noqa: E402
+from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -116,8 +119,9 @@ DEFAULTS = {
                               # words at all, Whisper off the card: the music's subjects (or my own)
     "subjects": [],           # my subjects (one per line in the page): between words and sounds they come at random
     "style": "auto",          # the look; auto follows the music style
-    "speed": 0.2,             # morph progress per picture (1 = a new seed every picture)
-    "fps": 5.0,               # pictures per second to aim for (the GPU limits it to about 5)
+    "speed": 0.2,             # morph progress per 0.2 s (1 = a new seed every 0.2 s), the same at any picture rate
+    "fps": 8.0,               # pictures per second to aim for (an RTX 5060 Ti draws up to about 11 with CUDA graphs;
+                              # 8 leaves the card room for the ears)
     "cuts": "random",         # jump to a new picture on a beat: off, random (about every third beat) or every
     "change_beats": 6,        # a new subject after about so many beats (at random between half and one and a half)
     "paused": False,
@@ -126,9 +130,13 @@ DEFAULTS = {
     "system_device": "",      # the output device to record; empty = the default one
     "sens": 1.0,              # sensitivity of the level analysis of the system audio
 }
-MIN_HOLD_S = 1.0      # a recognized word or sound stays at least this long
+MIN_HOLD_S = 3.0      # a subject stays at least this long, a recognized word or sound as well as the music's (1 s felt
+                      # too fast); a word of a higher rank (the user's own before a sung one) still comes at once
 BLOCK_S = 6.0         # a noise (not an animal) does not push away a word or an animal younger than this
-STALE_S = 3.0         # an event that had to wait longer than this is dropped
+STALE_S = 4.0         # an event that had to wait longer than this is dropped (it may wait MIN_HOLD_S)
+CUT_GAP_S = 2.0       # random cuts at least this far apart (two on neighbouring beats were hectic); "every" stays as is
+MORPH_SHARE = 0.35    # this share of the music's new subjects is a similar one that morphs out of the last (it looks
+                      # great, but not too often)
 READ_WAIT_S = 0.4     # the longest the next picture waits for a reading of the ears
 # without anything new the music takes over again after this long; the microphone is a companion, its word comes
 # briefly, the music's subjects are what the show is about
@@ -298,17 +306,28 @@ def _load(torch, dirs: dict, merge: bool = True):
     codec.text_guidance = text_guidance
     pipe.tg_cache = cache
     torch.cuda.empty_cache()
-    emb = lm.embed_tokens
-    if free_gib() >= emb.table.numel() * emb.table.element_size() / 2**30 + 0.6 + (EAR_RESERVE_GIB if EARS else 0):
-        emb.on_gpu = emb.table.to(dev)
+    if not GRAPHS:
+        table_to_gpu(torch, pipe)
     return pipe
 
 
-def cutout_alpha(torch, img):
+def table_to_gpu(torch, pipe) -> None:
+    """Qwen's word table (1.27 GB) as a copy on the card, when there is room: the plain way looks the prompt's words up
+    for every picture. The graphs look them up once per prompt, the table stays in RAM and the card keeps the room."""
+    emb = pipe.model.lm.embed_tokens
+    if emb.on_gpu is None and free_gib() >= emb.table.numel() * emb.table.element_size() / 2**30 + 0.6 + (
+            EAR_RESERVE_GIB if EARS else 0):
+        emb.on_gpu = emb.table.to(pipe.device)
+
+
+def cutout_alpha(torch, img, rounds=None):
     """The subject's alpha for the cut-out: the soft key on brightness (the prompts ask for a pure black background), but
     only where that black is connected to the border of the picture: dark parts inside the subject (eye sockets, a
     black cat, shadows) stay opaque; with the key alone they turned transparent. A flood fill from the border over the
-    dark blocks of a 128 x 128 grid (a block is dark only when all of it is, so thin bright lines hold), on the GPU."""
+    dark blocks of a 128 x 128 grid (a block is dark only when all of it is, so thin bright lines hold), on the GPU.
+    rounds None: grow until nothing changes (checked every 16 rounds, at most 256); a number: exactly that many rounds
+    without a check, for a recorded CUDA graph. 256 gives the same alpha (once grown out, it stays; 43 to 74 rounds
+    were needed on 16 test pictures)."""
     F = torch.nn.functional
     lum = 0.299 * img[:, 0:1] + 0.587 * img[:, 1:2] + 0.114 * img[:, 2:3]
     key = ((lum - 0.035) / (0.2 - 0.035)).clamp(0, 1)
@@ -320,13 +339,191 @@ def cutout_alpha(torch, img):
     bg[..., :, 0] = 1
     bg[..., :, -1] = 1
     bg *= dark
-    for i in range(256):
-        grown = F.max_pool2d(bg, 3, 1, 1) * dark
-        if i % 16 == 15 and torch.equal(grown, bg):
-            break
-        bg = grown
+    if rounds is None:
+        for i in range(256):
+            grown = F.max_pool2d(bg, 3, 1, 1) * dark
+            if i % 16 == 15 and torch.equal(grown, bg):
+                break
+            bg = grown
+    else:
+        for _ in range(rounds):
+            bg = F.max_pool2d(bg, 3, 1, 1) * dark
     bg = F.interpolate(bg, size=lum.shape[-2:], mode="bilinear", align_corners=False)
     return key + (1 - key) * (1 - bg)
+
+
+class GraphRenderer:
+    """A picture as two recorded CUDA graphs instead of about 3600 single kernel launches from Python.
+
+    Handing the backbone's 2300 small kernels to the GPU one by one took Python about as long as the GPU needed to
+    compute them, so the card kept waiting (RTX 5060 Ti: the backbone 85 ms the plain way, 50 ms as a
+    graph). The graphs run the very same kernels in the same order: the pictures are the same bit for bit.
+    - the backbone pass with the image head, the code heads and the softmax: one graph per prompt length (the masks and
+      rotary positions depend on nothing else; the prompt's word embeddings are looked up once per prompt and copied in)
+    - in between, the codes are drawn as before (a generator with the picture's code seed)
+    - the decoder with the cut-out: one graph (the flood fill with 256 fixed rounds, see cutout_alpha)
+    A new prompt length is computed once the plain way (that run gives the picture), then recorded. The graphs hold the
+    addresses of the weights: before the weights move (parking), reset() drops them all. A failed recording draws the
+    picture the plain way; after three failures only the plain way is used."""
+
+    MAX_PLANS = 48   # recorded prompt lengths kept (VJ prompts have 30 to 47 tokens, the user's own subjects more)
+    # recorded ahead while nobody watches (a new length costs about 0.4 s once): the lengths of 3000 prompts as
+    # Engine._prompt builds them, most frequent first; these 14 cover 99.6 % of them
+    PRERECORD = (35, 36, 34, 37, 38, 33, 39, 32, 40, 31, 41, 42, 43, 44)
+
+    def __init__(self, torch, pipe):
+        self.torch, self.pipe, self.m, self.dev = torch, pipe, pipe.model, pipe.device
+        self.failures, self.off = 0, False
+        self.reset()
+
+    def reset(self) -> None:
+        self.plans = collections.OrderedDict()   # prompt length -> its recorded backbone pass
+        self.dec = None                          # the recorded decoder pass
+        self.stream = self.pool = None
+        self.state = self.t = None               # the morph state and the masked share: one input for every graph
+        self.text = self.emb = self.tg = None
+
+    def failed(self, err: Exception) -> None:
+        self.failures += 1
+        self.off = self.failures >= 3
+        traceback.print_exc()
+        try:
+            self.torch.cuda.synchronize()
+        except Exception:
+            pass
+        self.reset()
+        print(t(f"CUDA-Graph ging nicht ({type(err).__name__}); dieses Bild auf dem üblichen Weg"
+                + ("; ab jetzt immer." if self.off else "."),
+                f"CUDA graph failed ({type(err).__name__}); this picture the plain way" + ("; from now on always." if self.off else ".")),
+              flush=True)
+
+    def set_prompt(self, text: str, ids) -> None:
+        """once per prompt: its word embeddings and the decoder's CLIP text"""
+        torch = self.torch
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            self.emb = self.m.lm.embed_tokens(ids)
+        self.tg = self.pipe.codec.text_guidance([text]).float()
+        self.text = text
+
+    def _record(self, body, arg):
+        """body(arg) once the plain way (Triton compiles and tunes its kernels for a new shape; this run gives the
+        picture), then recorded -> (graph, its static result, the result of the plain run)"""
+        torch = self.torch
+        if self.stream is None:
+            self.stream, self.pool = torch.cuda.Stream(), torch.cuda.graph_pool_handle()
+        self.stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(self.stream):
+            first = body(arg)
+        torch.cuda.synchronize()
+        graph = torch.cuda.CUDAGraph()
+        # thread_local: the ears keep using the card from their own threads while this thread records
+        with torch.cuda.graph(graph, pool=self.pool, stream=self.stream, capture_error_mode="thread_local"):
+            out = body(arg)
+        torch.cuda.synchronize()
+        return graph, out, first
+
+    def prerecord(self) -> bool:
+        """the next prompt length of PRERECORD recorded ahead; False when there is nothing to do (all recorded, or no
+        picture drawn yet since the last reset)"""
+        torch = self.torch
+        lp = next((n for n in self.PRERECORD if n not in self.plans), None)
+        if self.off or lp is None or self.state is None or self.emb is None:
+            return False
+        keep = self.emb, self.text
+        self.emb, self.text = torch.zeros(1, lp, keep[0].shape[2], dtype=keep[0].dtype, device=self.dev), None
+        try:
+            P = self._plan(lp)
+            P["graph"], P["probs"], _ = self._record(self._decide, P)
+        except Exception as e:
+            self.failed(e)       # resets: the next picture looks its prompt up again
+            return False
+        self.emb, self.text = keep
+        self.plans[lp] = P       # its "text" is None: the first prompt of this length copies its words in
+        self.plans.move_to_end(lp, last=False)
+        return True
+
+    def _plan(self, lp: int) -> dict:
+        """what backbone_forward computes before the layers, for a prompt of lp tokens (one prompt: no padding)"""
+        from transformers.masking_utils import create_causal_mask
+        torch, m, lm, dev = self.torch, self.m, self.m.lm, self.dev
+        n = lp + m.n_tok
+        x = torch.zeros(1, n, lm.config.hidden_size, dtype=self.emb.dtype, device=dev)   # only its shape and type count
+        pos = torch.arange(n, device=dev).view(1, 1, -1).expand(4, 1, -1)
+        block = torch.full((1, n), -1, dtype=torch.long, device=dev)
+        block[:, n - m.n_tok:] = 0
+        ones = torch.ones(1, n, dtype=torch.long, device=dev)
+        full = create_causal_mask(config=lm.config, inputs_embeds=x, attention_mask=ones, past_key_values=None,
+                                  position_ids=pos[0], block_sequence_ids=block)
+        if isinstance(full, torch.Tensor) and full.dtype == torch.bool:
+            full = full | torch.eye(n, dtype=torch.bool, device=dev)
+        return {"emb": self.emb.clone(), "text": self.text, "pos": pos, "full": full,
+                "linear": lm._update_linear_attn_mask(ones, None), "pe": lm.rotary_emb(x, pos[1:])}
+
+    def _decide(self, P: dict):
+        """decide(), code_logits() and the softmax of the plain render, the masks precomputed in P"""
+        torch, m, lm = self.torch, self.m, self.m.lm
+        types = lm.config.layer_types
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            state, tt = self.state.float(), self.t
+            tc = (m.t_mlp(tt) + m.h_mlp(torch.zeros_like(tt)))[:, None]
+            c = m.cond(tt)
+            tail = (m.z_in(state) + m.z_pos + tc).to(P["emb"].dtype)
+            h = torch.cat([P["emb"], tail], 1)
+            for i, layer in enumerate(lm.layers[:lm.config.num_hidden_layers]):
+                h = layer(h, position_embeddings=P["pe"], position_ids=P["pos"][0], past_key_values=None, use_cache=False,
+                          attention_mask=P["linear"] if types[i] == "linear_attention" else P["full"])
+            h = lm.norm(h)
+            proj, u = m.head(h[:, -m.n_tok:].float(), state, c)
+            logits = m.code_head(proj.float()) + m.code_wide(u.float())
+        return torch.softmax(logits.float(), -1)
+
+    def _decode(self, D: dict):
+        """codec.decode() of the plain render, the clamp, the cut-out and the bytes for the page"""
+        torch, codec = self.torch, self.pipe.codec
+        z = codec.codebook[D["codes"]].float().permute(0, 2, 1).unsqueeze(2)
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            img = codec.decoder(z, D["tg"]).float()
+        img = img.clamp(0, 1)
+        rgba = torch.cat([img, cutout_alpha(torch, img, rounds=256)], 1)
+        return (rgba * 255).round().to(torch.uint8).permute(0, 2, 3, 1)[0].contiguous()
+
+    def render(self, st, tt, code_seed: int):
+        """the picture for the morph state st, tt and the code seed -> RGBA [512, 512, 4] uint8 (numpy)"""
+        torch, m = self.torch, self.m
+        if self.state is None:
+            self.state, self.t = torch.empty_like(st), torch.empty_like(tt)
+        self.state.copy_(st)
+        self.t.copy_(tt)
+        lp = self.emb.shape[1]
+        P = self.plans.get(lp)
+        if P is None:
+            P = self._plan(lp)
+            P["graph"], P["probs"], probs = self._record(self._decide, P)
+            self.plans[lp] = P
+            while len(self.plans) > self.MAX_PLANS:
+                self.plans.popitem(last=False)
+        else:
+            self.plans.move_to_end(lp)
+            if P["text"] != self.text:
+                P["emb"].copy_(self.emb)
+                P["text"] = self.text
+            P["graph"].replay()
+            probs = P["probs"]
+        g = torch.Generator(device=self.dev).manual_seed(code_seed)
+        codes = torch.multinomial(probs.view(-1, probs.shape[-1]), 1, generator=g).view(1, m.n_tok)
+        D = self.dec
+        if D is None:
+            D = {"codes": codes.clone(), "tg": self.tg.clone(), "text": self.text}
+            D["graph"], D["out"], out = self._record(self._decode, D)
+            self.dec = D
+        else:
+            D["codes"].copy_(codes)
+            if D["text"] != self.text:
+                D["tg"].copy_(self.tg)
+                D["text"] = self.text
+            D["graph"].replay()
+            out = D["out"]
+        return out.cpu().numpy()
 
 
 class Downloads:
@@ -407,9 +604,14 @@ class Engine:
         self._var_subject = ""      # ... with its colour and material
         self._var_look = None       # ... and its look
         self._revary = False        # a cut: the same subject in another variation
+        self._morph = None          # the next subject is a similar one: ("thing", old, new) or ("look",)
+        self._morphing = False      # this picture morphs into a similar subject: no cut, the same code seed
+        self._variants = {}         # per picture with alternatives (words.VARIANTS): the last ones drawn
         self._used = collections.deque(maxlen=200)   # the last variations: none of them again
         self._event = None          # the word or sound on screen: (when, rank, kind, subject, shown since)
         self.last_viewer = 0.0      # when a page last asked for a picture: without a viewer the GPU stays idle
+        self.ready_at = 0.0         # when loading was done: parking counts from then too (before, a fresh start parked
+                                    # at once, the first Start waited for the wake-up and nothing was recorded ahead)
         self.last_beat_at = 0.0     # the last beat the page reported
         self.last_page = 0.0        # when a page last asked for the status (open, maybe still on the start screen)
         self.on_ready = None        # called once everything is loaded and a first picture is drawn
@@ -458,44 +660,77 @@ class Engine:
         own = s["subjects"]
         mode = "mine" if own else "music"
         beats = f["beats"]
-        stale = (self._subject is None or beats - self._beats_at_subject >= self._subject_beats
-                 or (time.time() - self._subject_since > 12 and beats == self._beats_at_subject))
+        now = time.time()
+        stale = (self._subject is None
+                 or (beats - self._beats_at_subject >= self._subject_beats and now - self._subject_since >= MIN_HOLD_S)
+                 or (now - self._subject_since > 12 and beats == self._beats_at_subject))
         if stale or self._force_new or mode != self._mode or (own and self._base not in own):
+            morph = (mode == "music" and self._mode == "music" and not self._force_new and self._recent
+                     and random.random() < MORPH_SHARE)
             self._mode, self._force_new = mode, False
+            key = None
             if mode == "mine":
                 last = list(self._recent)[-min(60, max(1, len(own) * 2 // 3)):]
                 self._base = key = random.choice([x for x in own if x not in last] or own)
-            else:
+            elif morph:
+                # a similar subject that morphs out of the last one: another thing of the same kind in the same look,
+                # or the same thing in another look (only when the look is free to change)
+                old = self._recent[-1]
+                new = similar_thing(old, set(self._recent))
+                base = swap_thing(self._base, old, new) if new else ""
+                if base and (s["style"] != "auto" or random.random() < 0.5):
+                    self._base, key, self._morph = base, new, ("thing", old, new)
+                elif s["style"] == "auto":
+                    key, self._morph = old, ("look",)
+            if key is None:
                 # the music's subjects: the style's own list, its templates on any creature or thing, or anything of
                 # the library (themes.py: thousands per style), the things of the last 60 not again
                 self._base, key = subject_for(ears.get("music"), set(self._recent))
             self._recent.append(key)
             self._subject = self._base
-            self._subject_since, self._beats_at_subject = time.time(), beats
+            self._subject_since, self._beats_at_subject = now, beats
             n = s["change_beats"]
             self._subject_beats = random.randint(max(1, n // 2), max(2, n * 3 // 2))
         return self._subject
 
+    def _variant(self, thing: str, kind: str = "") -> str:
+        """one of the pictures of a thing that has several (words.VARIANTS), not one of the last two again; the popup
+        then shows the word sung and this picture ('feelings → northern lights'). A sung word the lists do not know
+        comes carried by a thing at random ('a comet of destiny'): as it was, Jeveration wrote half of them as letters."""
+        options = VARIANTS.get(thing)
+        if not options:
+            if kind == "lyric" and unknown_thing(thing):
+                return f"{random.choice(CARRIERS)} of {thing}"
+            return thing
+        used = self._variants.setdefault(thing, collections.deque(maxlen=min(2, len(options) - 1)))
+        pick = random.choice([o for o in options if o not in used] or options)
+        used.append(pick)
+        return pick
+
     def _pick_event(self, ears, now, sounds=True):
-        """the word or sound to show: the newest one, but each stays at least MIN_HOLD_S. Speech ranks first: the own
-        word (4) before words sung in the music (3), then animals (2), then other noises (1). A lower rank does not push
-        away a higher one younger than BLOCK_S, and one that had to wait too long is dropped."""
+        """the word or sound to show: the newest one, but each stays at least MIN_HOLD_S unless one of a higher rank
+        comes. Speech ranks first: the own word (4) before words sung in the music (3), then animals (2), then other
+        noises (1). A lower rank does not push away a higher one younger than BLOCK_S, and one that had to wait too long
+        is dropped."""
+        # (when, rank, kind, the thing, the word said or sung for it); once shown, when it was shown is added
         events = []
         if ears.get("word"):
-            events.append((ears["word_at"], 4, "speech", ears["word"]))
+            events.append((ears["word_at"], 4, "speech", ears["word"], ears.get("word_said") or ears["word"]))
         if ears.get("lyric"):
-            # sung in the music: below the user's own word, above the noises
-            events.append((ears["lyric_at"], 3, "lyric", ears["lyric"]))
+            # sung in the music: below the user's own word, above the noises ("" sung: only the song's theme)
+            events.append((ears["lyric_at"], 3, "lyric", ears["lyric"], ears.get("lyric_word", "")))
         if sounds and ears.get("sound"):
-            events.append((ears["sound_at"], ears.get("sound_rank", 1), "sound", ears["sound"]))
+            events.append((ears["sound_at"], ears.get("sound_rank", 1), "sound", ears["sound"], ears["sound"]))
         cur = self._event
         for ev in sorted(events):
             if cur is not None:
-                if ev[0] <= cur[0] or now - cur[4] < MIN_HOLD_S or now - ev[0] > STALE_S:
+                if ev[0] <= cur[0] or now - ev[0] > STALE_S:
+                    continue
+                if now - cur[5] < MIN_HOLD_S and ev[1] <= cur[1]:
                     continue
                 if ev[1] < cur[1] and now - cur[0] < BLOCK_S:
                     continue
-            cur = (*ev, now)
+            cur = (ev[0], ev[1], ev[2], self._variant(ev[3], ev[2]), ev[4], now)
         self._event = cur
         if cur is None or now - cur[0] >= HOLD_S.get(cur[2], 8.0):
             return None
@@ -513,27 +748,43 @@ class Engine:
         ears = EARS.snapshot() if EARS else {}
         ev = None if s["order"] == "none" else self._pick_event(ears, time.time(), sounds=s["order"] == "all")
         if ev:
-            kind, shown = ev[2], ev[3]
+            kind, shown, said = ev[2], ev[3], ev[4]
             base = ((f"a glowing {shown}" if " " not in shown else f"glowing {shown}")
                     if kind in ("speech", "lyric") else shown)
         else:
             kind = "mine" if s["subjects"] else "music"
-            base = shown = self._random_subject(s, f, ears)
+            base = shown = said = self._random_subject(s, f, ears)
+        morph, self._morph = (self._morph if kind == "music" else None), None
         # Jeveration draws nearly the same picture for the same words (a new seed mostly turns it: the same skull came
         # again and again), so every time a subject comes, and on every cut, it gets another colour, material and look.
         # The user's own subjects stay as written, only their look changes.
-        if (kind, base) != self._var_key or self._revary:
+        if (kind, base) != self._var_key or self._revary or morph:
+            last = self._var_key[0] if self._var_key else None
             self._var_key, self._revary = (kind, base), False
-            for _ in range(8):
-                look = self._pick_look(s, ears)
-                subject = base if kind == "mine" else vary(
-                    base, material=not STYLES[look].startswith("made of") and "made of" not in base)
-                if (subject, look) not in self._used:
-                    break
+            subject = look = None
+            if morph and last == "music" and self._var_subject:
+                # a similar subject: only the thing changes (colour, material and look stay), or only the look. The
+                # same random state and code seed then let the picture morph from one into the other.
+                if morph[0] == "thing":
+                    subject, look = swap_thing(self._var_subject, morph[1], morph[2]), self._var_look
+                else:
+                    fit = [x for x in (self._pick_look(s, ears) for _ in range(8))
+                           if not ("made of" in self._var_subject and STYLES[x].startswith("made of"))]
+                    subject, look = self._var_subject, (fit[0] if fit and fit[0] != self._var_look else None)
+                self._morphing = bool(subject and look)
+            if not (subject and look):
+                for i in range(8):
+                    look = self._pick_look(s, ears)
+                    if i < 7 and "made of" in base and STYLES[look].startswith("made of"):
+                        continue     # 'a hamster made of black iron, made of colorful smoke': two materials at once
+                    subject = base if kind == "mine" else vary(
+                        base, material=not STYLES[look].startswith("made of") and "made of" not in base)
+                    if (subject, look) not in self._used:
+                        break
             self._var_subject, self._var_look = subject, look
             self._used.append((subject, look))
         style = STYLES[self._var_look]
-        self.info.update(source=kind, shown=shown)
+        self.info.update(source=kind, shown=shown, said=said)
         return self._var_subject, (f"{self._var_subject}, {style}" if style else self._var_subject)
 
     # ---- the loop
@@ -569,7 +820,9 @@ class Engine:
                 except Exception:
                     traceback.print_exc()   # the pictures do not need the ears
             self.info["state"] = "loading"
-            need = 11.7
+            # Jeveration takes about 8.7 GB on the card (Qwen's word table stays in RAM), plus room for the graphs and the
+            # working memory of a picture; 11.7 GB were asked while the word table went onto the card as well
+            need = 9.8
             free = free_gib()
             if free < need:
                 raise RuntimeError(t(
@@ -579,10 +832,12 @@ class Engine:
                     f"or other AI apps and restart Jeveration-VJ."))
             pipe = _load(torch, dirs)
             m, dev = pipe.model, pipe.device
-            table_gib = m.lm.embed_tokens.table.numel() * m.lm.embed_tokens.table.element_size() / 2**30
+            graphs = GraphRenderer(torch, pipe) if GRAPHS else None
 
             def park():
                 """nobody watches for a while: Jeveration into RAM, the ears let go, the graphics memory is free"""
+                if graphs:
+                    graphs.reset()      # the graphs hold the addresses of the weights that move now
                 m.lm.embed_tokens.on_gpu = None
                 vis, m.visual = m.visual, None
                 try:
@@ -599,7 +854,7 @@ class Engine:
 
             def unpark():
                 """a page is back: the ears first (their memory before the word table decides), then Jeveration"""
-                if free_gib() < 11.5 + 1.0:
+                if free_gib() < 9.8 + 2.2:      # Jeveration as when loading, and the ears (about 2 GB) come back first
                     raise MemoryError(t(f"Nur {free_gib():.1f} GB Grafikspeicher frei; ein anderes Programm braucht "
                                         f"ihn gerade.".replace(".", ",", 1),
                                         f"Only {free_gib():.1f} GB of graphics memory free; another program uses it."))
@@ -614,8 +869,8 @@ class Engine:
                 finally:
                     m.visual = vis
                 pipe.codec.to(dev)
-                if free_gib() >= table_gib + 0.6 + (EAR_RESERVE_GIB if EARS else 0):
-                    m.lm.embed_tokens.on_gpu = m.lm.embed_tokens.table.to(dev)
+                if not graphs or graphs.off:
+                    table_to_gpu(torch, pipe)
             self.info.update(state="warming up", table_on_gpu=pipe.model.lm.embed_tokens.on_gpu is not None)
 
             def new_state():
@@ -623,6 +878,16 @@ class Engine:
                 return sample_random_state(m.mask_emb, m.codebook_std, 1, g)
 
             def render(ids, mask, st, tt, text, code_seed):
+                if graphs and not graphs.off:
+                    try:
+                        if graphs.text != text:
+                            graphs.set_prompt(text, ids)
+                        return graphs.render(st, tt, code_seed)
+                    except Exception as e:
+                        graphs.failed(e)
+                        if graphs.off:
+                            table_to_gpu(torch, pipe)
+                # the plain way (the same picture, every kernel launched from Python)
                 logits = m.code_logits(ids, mask, st, tt, None, True)
                 probs = torch.softmax(logits.float(), -1)
                 g = torch.Generator(device=dev).manual_seed(code_seed)
@@ -643,7 +908,12 @@ class Engine:
                 wi, wm = pipe.ptok([warm])
                 render(wi.to(dev), wm.to(dev), sa, ta, warm, 1)
             with self.lock:
-                self.info.update(state="ready", load_s=round(time.perf_counter() - t0, 1))
+                self.info.update(state="ready", load_s=round(time.perf_counter() - t0, 1),
+                                 graphs=bool(graphs and not graphs.off),
+                                 table_on_gpu=m.lm.embed_tokens.on_gpu is not None)
+                self.ready_at = time.time()
+            last_pic = last_cut = 0.0
+            changes, change = 0, ""
             if self.on_ready:
                 threading.Thread(target=self.on_ready, daemon=True).start()
             with torch.inference_mode():
@@ -664,11 +934,15 @@ class Engine:
                     if idle:
                         # paused, or no page open: draw nothing (other programs keep the GPU to themselves); after a
                         # while without a page the graphics memory is freed as well
-                        if no_viewer and not parked and time.time() - self.last_viewer > PARK_AFTER_S:
+                        if no_viewer and not parked and time.time() - max(self.last_viewer, self.ready_at) > PARK_AFTER_S:
                             park()
                             parked = True
                             print(t("Grafikspeicher freigegeben (niemand schaut zu).",
                                     "Graphics memory freed (nobody is watching)."), flush=True)
+                        elif not parked and graphs and graphs.prerecord():
+                            with self.lock:
+                                self.info.update(graph_lengths=len(graphs.plans))
+                            continue    # one more prompt length recorded ahead (about 0.4 s); the next right away
                         with self.lock:
                             self.info["state"] = "parked" if parked else ("paused" if s["paused"] else "waiting for a viewer")
                             self.lock.wait(0.5)
@@ -693,27 +967,42 @@ class Engine:
                     start = time.perf_counter()
                     new_beats = f["beats"] - last_beats
                     last_beats = f["beats"]
-                    cut = new_beats > 0 and (s["cuts"] == "every" or (s["cuts"] == "random" and random.random() < 0.33))
-                    if f["drops"] != last_drops:
+                    cut = new_beats > 0 and (s["cuts"] == "every" or (
+                        s["cuts"] == "random" and random.random() < 0.33 and start - last_cut >= CUT_GAP_S))
+                    drop = f["drops"] != last_drops
+                    if drop:
                         # a drop: a new subject and a cut to it at once
                         last_drops, cut, self._force_new = f["drops"], True, True
                     if cut:
                         self._revary = True
                     subject, text = self._prompt(s, f)
+                    morphing, self._morphing = self._morphing, False
+                    if morphing and not drop:
+                        # a similar subject morphs out of the last one: no jump to new states, the same code seed, and
+                        # no random cut right after it, so the morph can be seen
+                        cut, last_cut = False, start
                     if text != prompt_key:
                         prompt_key = text
                         ids, mask = pipe.ptok([text])
                         ids, mask = ids.to(dev), mask.to(dev)
-                        code_seed = random.randrange(2**31)
+                        if not morphing:
+                            code_seed = random.randrange(2**31)
+                        # for the page's transitions (datamosh on a new subject, not on a morph): what changed
+                        changes += 1
+                        change = f"{changes}:{'morph' if morphing else 'cut' if cut else 'subject'}"
                     if cut:
+                        last_cut = start
                         # a cut: straight to a new picture of the same subject (a new morph target alone did not
                         # show, the picture only started to drift); a new code seed makes it look different again
                         sa, ta = new_state()
                         sb, tb = new_state()
                         alpha = 0.0
                         code_seed = random.randrange(2**31)
-                    # louder music morphs faster
-                    alpha += s["speed"] * (0.6 + 1.2 * min(f["energy"], 1.0))
+                    # louder music morphs faster; the step counts per 0.2 s (the old 5 pictures/s), so the morph keeps
+                    # its pace at any picture rate and only gets smoother with more pictures
+                    dt = min(start - last_pic, 0.5) if last_pic else 0.2
+                    last_pic = start
+                    alpha += s["speed"] * (0.6 + 1.2 * min(f["energy"], 1.0)) * dt / 0.2
                     while alpha >= 1.0:
                         sa, ta = sb, tb
                         sb, tb = new_state()
@@ -734,7 +1023,10 @@ class Engine:
                         times[:] = times[-20:]
                         gen_fps = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 2 else None
                         self.info.update(state="running", ms=round(ms), prompt=text,
-                                         gen_fps=round(gen_fps, 2) if gen_fps else None)
+                                         gen_fps=round(gen_fps, 2) if gen_fps else None,
+                                         graphs=bool(graphs and not graphs.off),
+                                         graph_lengths=len(graphs.plans) if graphs else 0,
+                                         table_on_gpu=m.lm.embed_tokens.on_gpu is not None, change=change)
                         self.lock.notify_all()
                     rest = 1.0 / s["fps"] - (time.perf_counter() - start)
                     if rest > 0:
@@ -815,7 +1107,8 @@ class Handler(BaseHTTPRequestHandler):
                 "X-Frame": str(fid), "X-Size": str(SIZE), "X-Ms": str(info.get("ms") or ""),
                 "X-Prompt": urllib.parse.quote(info.get("prompt") or ""), "X-Source": info.get("source") or "",
                 "X-Channels": "4",
-                "X-Shown": urllib.parse.quote(info.get("shown") or "")})
+                "X-Shown": urllib.parse.quote(info.get("shown") or ""),
+                "X-Said": urllib.parse.quote(info.get("said") or ""), "X-Change": info.get("change") or ""})
         return self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
@@ -824,7 +1117,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/audio":
             kind = self.headers.get("X-Kind") or "voice"
             kind = kind if kind in ("voice", "music", "both") else "voice"
-            # with the system audio on, the music comes from there (it holds the demo beat as well)
+            # with the system audio on, the music comes from there
             if SYSAUDIO and SYSAUDIO.live.get("active") and kind != "voice":
                 kind = "voice" if kind == "both" else None
             if EARS and kind:

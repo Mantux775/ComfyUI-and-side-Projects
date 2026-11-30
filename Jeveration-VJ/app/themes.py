@@ -257,3 +257,25 @@ def subject_for(family: str | None, avoid=()) -> tuple[str, str]:
         if key not in avoid:
             break
     return subject, key
+
+
+def similar_thing(key: str, avoid=()) -> str:
+    """another thing of the same kind for a morph ('fox' -> 'owl', 'guitar' -> 'trumpet'), or "" when key is none of
+    the library's creatures and things (a style's own subjects such as 'a dragon of fire')"""
+    pool = CREATURES if key in CREATURES else THINGS if key in THINGS else []
+    pool = [x for x in pool if x != key and x not in avoid]
+    return random.choice(pool) if pool else ""
+
+
+def swap_thing(phrase: str, old: str, new: str) -> str:
+    """'a crimson fox made of glass' with 'owl' for 'fox' -> 'a crimson owl made of glass' (the article fits the word
+    after it), or "" when old is not a word of the phrase"""
+    words = phrase.split(" ")
+    n = len(old.split(" "))
+    for i in range(len(words) - n + 1):
+        if " ".join(words[i:i + n]).rstrip(",") == old:
+            words[i:i + n] = new.split(" ")
+            out = " ".join(words)
+            first, _, rest = out.partition(" ")
+            return article(rest) if first in ("a", "an") and rest else out
+    return ""

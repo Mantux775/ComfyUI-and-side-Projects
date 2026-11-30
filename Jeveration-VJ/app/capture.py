@@ -1,7 +1,7 @@
-"""The sound of this PC for Jeveration-VJ: what plays (a YouTube video, a music player, the page's own demo beat),
+"""The sound of this PC for Jeveration-VJ: what plays (a YouTube video, a music player),
 recorded from an output device through WASAPI loopback (soundcard, BSD-3-Clause): no dialog, no virtual cable.
 
-The page analyses its own sources (demo beat, microphone) in the browser; for this one the server does the same
+The page analyses the microphone (music in the room) in the browser; for this one the server does the same
 analysis (bass, mids, treble, energy, beats, BPM) with the browser's numbers (Blackman window, 2048 points, smoothing
 0.35, 60 steps per second) and sends it to the page as server-sent events (GET /live); the page merges both. The
 samples also go to the music ear (music style).
