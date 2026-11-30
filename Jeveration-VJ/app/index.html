@@ -1019,8 +1019,13 @@ async function pull () {
 let last = performance.now(), angle = 0, spinVel = 0, beatPulse = 0, hue = 0, cur = 0, shake = 0, shakeX = 0, shakeY = 0
 let headDown = false, headDownUntil = 0, flipAt = 0
 // the beat clock: one step per beat, in between it runs on with the tempo (and alone at the tempo when the beats stop)
-let beatClock = 0, clockBeatAt = 0, eFast = 0, eSlow = 0, dropAt = -1e9, dropBeat = -100, dropPulse = 0, allPulse = 0
+let beatClock = 0, clockBeatAt = 0, eFast = 0, eSlow = 0, dropAt = -1e9, dropBeat = -100, dropZoom = 0, allPulse = 0
+let tickAt = 0, tickSince = 0
 function beatTick (dt, beat, now) {
+  // after the start or a pause of the page (hidden tab, sleep) the averages settle first: 15 s without drops; before,
+  // the first music after a reload counted as a drop and the picture jumped to the edge
+  if (!tickAt || now - tickAt > 2000) { tickSince = now; eFast = eSlow = A.energy }
+  tickAt = now
   const ibi = 60 / (A.bpm || 120)
   if (beat) { beatClock = Math.floor(beatClock) + 1; clockBeatAt = now } else {
     const free = now - clockBeatAt > 1500 * ibi
@@ -1029,8 +1034,8 @@ function beatTick (dt, beat, now) {
   // a drop: after a quieter stretch the music comes back with force, far above its average of the last seconds
   eFast += (A.energy - eFast) * Math.min(1, dt / 0.25)
   eSlow += (A.energy - eSlow) * Math.min(1, dt / 6)
-  if (now - dropAt > 20000 && eFast > 0.45 && eFast > eSlow * 1.5 + 0.08 && A.bass > 0.4) {
-    dropAt = now; dropBeat = beatClock; dropPulse = 1
+  if (now - tickSince > 15000 && now - dropAt > 20000 && eFast > 0.45 && eFast > eSlow * 1.5 + 0.08 && A.bass > 0.4) {
+    dropAt = now; dropBeat = beatClock
     A.dropsPending++                 // the server: a new subject and a cut
     if (S.preset === 'auto') {
       // for 8 beats the collage with all squares at once, or the subject several times
@@ -1041,7 +1046,8 @@ function beatTick (dt, beat, now) {
       $('preset-now').textContent = t('Gerade: Drop!', 'Now: drop!')
     }
   }
-  dropPulse *= Math.exp(-dt * 2.5)
+  // the drop's zoom swells and goes back within 1.2 s (no jump)
+  dropZoom = now - dropAt < 1200 ? 0.2 * Math.sin(Math.PI * (now - dropAt) / 1200) : 0
   allPulse = Math.max(0, 1 - (beatClock - dropBeat) / 2)
 }
 function frame (now) {
@@ -1082,7 +1088,7 @@ function frame (now) {
   const offX = AN.drift * 0.2 * Math.sin(ts * 0.31) + AN.shake * 0.05 * shake * shakeX
   const offY = AN.drift * 0.14 * Math.cos(ts * 0.23) + AN.shake * 0.05 * shake * shakeY
   hue += dt * (0.008 + 0.03 * A.treble)
-  const zoom = 1 + AN.zoom * 0.16 * beatPulse + 0.03 * A.bass + AN.pulse * 0.25 * A.bass + 0.35 * dropPulse
+  const zoom = 1 + AN.zoom * 0.16 * beatPulse + 0.03 * A.bass + AN.pulse * 0.25 * A.bass + dropZoom
   const fade = Math.max(1, S.fade)
   const mix = Math.min(1, (now - mixStart) / fade)
   const tg = targets[cur], prev = targets[1 - cur]
