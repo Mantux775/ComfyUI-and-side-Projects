@@ -202,7 +202,6 @@
     <label class="f"><span data-de="Spuren" data-en="Trails"></span> <input type="range" id="trails" min="0" max="0.97" step="0.01"><span class="val" id="trails-v"></span></label>
     <label class="f"><span data-de="Tunnel (mit Spuren)" data-en="Tunnel (with trails)"></span> <input type="range" id="tunnel" min="0" max="1" step="0.01"><span class="val" id="tunnel-v"></span></label>
     <label class="f"><span data-de="Neon-Umriss" data-en="Neon outline"></span> <input type="range" id="outline" min="0" max="1" step="0.01"><span class="val" id="outline-v"></span></label>
-    <label class="f"><span data-de="Datamosh beim Motivwechsel" data-en="Datamosh on a new subject"></span> <input type="range" id="mosh" min="0" max="1" step="0.01"><span class="val" id="mosh-v"></span></label>
     <label class="f"><span data-de="Partikel beim Drop" data-en="Particles on a drop"></span> <input type="range" id="particles" min="0" max="1" step="0.01"><span class="val" id="particles-v"></span></label>
     <label class="f"><span data-de="Slit-Scan (Zeitversatz)" data-en="Slit-scan (time shift)"></span> <input type="range" id="slit" min="0" max="1" step="0.01"><span class="val" id="slit-v"></span></label>
     <label class="f wide"><span data-de="Kaleidoskop" data-en="Kaleidoscope"></span> <select id="kaleido">
@@ -258,21 +257,26 @@ const $ = (id) => document.getElementById(id)
 // ------------------------------------------------------------------ animation sets (common VJ looks)
 // the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
 const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
-  'trails', 'tunnel', 'kaleido', 'mirror', 'copies', 'outline', 'mosh', 'particles', 'slit']
+  'trails', 'tunnel', 'kaleido', 'mirror', 'copies', 'outline', 'particles', 'slit']
 const WHOLE = ['kaleido', 'mirror', 'copies']   // chosen from a list, they switch, not glide
 // only the strongest sets, in which the object stays the star; kaleidoscope
 // and mirror turn objects into patterns, they are only in the effects, by hand
-// mosh and particles are chances (a new subject comes as datamosh, a drop bursts the subject into particles), slit is
-// how far back in time the rows reach
+// particles is a chance (a drop bursts the subject into particles), slit how far back in time the rows reach
 const PRESETS = {
-  pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, warp: 0.25, drift: 0.2, mosh: 0.3, particles: 0.5 },
+  pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, warp: 0.25, drift: 0.2, particles: 0.5 },
   tunnel: { name: 'Tunnel', trails: 0.88, tunnel: 0.75, spin: 0.3, zoom: 0.5, warp: 0.2, pulse: 0.3, particles: 0.4, slit: 0.25 },
   float: { name: t('Schweben', 'Float'), drift: 0.8, sway: 0.35, warp: 0.35, zoom: 0.25, trails: 0.3, hue: 0.1, particles: 0.5,
     slit: 0.5 },
-  strobe: { name: t('Stroboskop', 'Strobe'), flash: 0.65, invert: 0.25, zoom: 0.8, shake: 0.4, split: 0.2, mosh: 0.5, particles: 0.6 },
-  glitch: { name: 'Glitch', glitch: 0.6, split: 0.6, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3, mosh: 0.9, particles: 0.4 },
-  liquid: { name: t('Flüssig', 'Liquid'), warp: 0.8, trails: 0.55, hue: 0.3, sway: 0.4, drift: 0.35, pulse: 0.3, mosh: 0.4,
+  strobe: { name: t('Stroboskop', 'Strobe'), flash: 0.65, invert: 0.25, zoom: 0.8, shake: 0.4, split: 0.2, particles: 0.6 },
+  glitch: { name: 'Glitch', glitch: 0.6, split: 0.6, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3, particles: 0.4 },
+  liquid: { name: t('Flüssig', 'Liquid'), warp: 0.8, trails: 0.55, hue: 0.3, sway: 0.4, drift: 0.35, pulse: 0.3,
     particles: 0.5, slit: 0.45 },
+  // the new effects as sets of their own: particles also on new subjects and cuts; ASCII is a test and not in the
+  // automatic switching
+  particles: { name: t('Partikel', 'Particles'), particles: 1.0, trails: 0.45, zoom: 0.6, pulse: 0.4, drift: 0.3, flash: 0.2 },
+  slit: { name: 'Slit-Scan', slit: 0.8, spin: 0.5, sway: 0.5, drift: 0.6, zoom: 0.8, warp: 0.3, pulse: 0.3 },
+  ascii: { name: t('ASCII aus dem gesungenen Wort (Test)', 'ASCII from the sung word (test)'), drift: 0.4, sway: 0.3,
+    zoom: 0.5, pulse: 0.3, warp: 0.2 },
 }
 const AN = {}                       // the current values, gliding towards the chosen set
 let animTarget = {}, animSet = '', animBeats = 0, animNext = 24, animAt = 0
@@ -288,7 +292,7 @@ const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 8, 
   sysdev: '', hud: false, preset: 'auto', ascii: false,
   // the own mix (preset "custom")
   spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.15,
-  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0, outline: 0, mosh: 0.3,
+  glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0, outline: 0,
   particles: 0.5, slit: 0 }
 const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
 let S = { ...DEF }
@@ -344,7 +348,7 @@ function chooseSet (key) {
   $('preset-now').textContent = S.preset === 'auto' ? t('Gerade: ', 'Now: ') + name : ''
 }
 function nextAutoSet () {
-  const keys = Object.keys(PRESETS).filter((k) => k !== animSet)
+  const keys = Object.keys(PRESETS).filter((k) => k !== animSet && k !== 'ascii')
   chooseSet(keys[Math.floor(Math.random() * keys.length)])
   animBeats = 0
   animNext = 16 + Math.floor(Math.random() * 17)
@@ -395,7 +399,7 @@ function randomize () {
     zoom: r(0.1, 1.1), shake: some(0.4, 0.2, 0.8), flash: some(0.6, 0.1, 0.65), invert: some(0.15, 0.2, 0.5),
     split: some(0.35, 0.1, 0.8), glitch: some(0.2, 0.3, 0.8), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
     trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0,
-    copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0, outline: some(0.15, 0.6, 1), mosh: some(0.5, 0.3, 1),
+    copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0, outline: some(0.15, 0.6, 1),
     particles: some(0.6, 0.3, 1), slit: some(0.3, 0.2, 0.7) })
   S.preset = 'custom'
   $('preset').value = 'custom'
@@ -750,7 +754,7 @@ uniform vec2 uRes, uOffset;
 uniform float uTime, uMix, uBass, uMid, uTreble, uEnergy, uBeat, uHue;
 uniform float uWarp, uAngle, uZoom, uKaleido, uSplit, uFlash, uKey, uTrail, uScale, uHas;
 uniform float uMirror, uGlitch, uPixel, uInvert, uHueShift, uTunnel, uCopies, uSlots, uOutline, uBeatClock, uAll;
-uniform float uMosh, uMoshSeed, uDissolve;
+uniform float uDissolve;
 uniform sampler2D uAtlas;
 uniform int uBg;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -865,15 +869,6 @@ void main() {
   vec4 s = uCopies > 9.5 ? collage(p) : subject(p);
   s.a *= 1.0 - uDissolve;          // the particles carry the subject meanwhile
   col = mix(col, s.rgb, s.a);
-  // datamosh after a new subject: blocks keep smearing the last frame along their own motion, as a video does when
-  // its key frames are missing, and block by block the new picture comes through (uMosh falls from 1 to 0 in ~1 s)
-  if (uMosh > 0.0) {
-    vec2 blk = floor(gl_FragCoord.xy / (uRes.y / 36.0));
-    float r = h(blk + uMoshSeed);
-    vec2 mv = (vec2(h(blk * 1.31 + uMoshSeed + 2.0), h(blk * 0.73 + uMoshSeed + 5.0)) - 0.5) * (0.008 + 0.03 * uBass);
-    mv.y -= 0.006 * step(0.65, h(blk + uMoshSeed + 9.0));      // some blocks drip
-    col = mix(col, texture(uPrev, v - mv).rgb, step(r, uMosh) * 0.96);
-  }
   // the last frame, a little smaller and turned: trails, and with uTunnel a flight into the picture
   if (uTrail > 0.0) { vec2 c0 = v - 0.5; c0 = rot(0.004 + 0.03 * uTunnel) * c0 * (0.985 - 0.06 * uTunnel);
     col = max(col, texture(uPrev, c0 + 0.5).rgb * uTrail); }
@@ -975,7 +970,7 @@ const U = {}
 for (const name of ['uA', 'uB', 'uPrev', 'uRes', 'uOffset', 'uTime', 'uMix', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uBeat',
   'uHue', 'uWarp', 'uAngle', 'uZoom', 'uKaleido', 'uSplit', 'uFlash', 'uKey', 'uTrail', 'uScale', 'uHas', 'uBg', 'uMirror',
   'uGlitch', 'uPixel', 'uInvert', 'uHueShift', 'uTunnel', 'uCopies', 'uSlots', 'uAtlas', 'uOutline', 'uBeatClock',
-  'uAll', 'uMosh', 'uMoshSeed', 'uDissolve'])
+  'uAll', 'uDissolve'])
   U[name] = gl.getUniformLocation(scene, name)
 const UF = {}, UP = {}
 for (const name of ['uT', 'uGlyph', 'uH', 'uRes', 'uSlit', 'uHead', 'uK', 'uFill', 'uMode', 'uTime', 'uAscii', 'uCell', 'uLen'])
@@ -1049,17 +1044,15 @@ function glyphs () {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv)
 }
-// the transitions: datamosh (when, seed) and the particles (when); asciiMix glides the test effect in and out
-let moshAt = -1e9, moshSeed = 0, partAt = -1e9, asciiMix = 0, lastChange = ''
+// the particles (when they started); asciiMix glides the test effect in and out
+let partAt = -1e9, asciiMix = 0, lastChange = ''
 const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k) }
 function onChange (kind, now) {
-  // a new subject comes as datamosh (a morph stays soft, the collage has no single subject); now and then a cut too,
-  // and now and then a new subject bursts into particles instead
-  if (kind === 'morph' || AN.copies > 1.5) return
-  const r = Math.random()
-  if ((kind === 'subject' && r < (AN.mosh || 0)) || (kind === 'cut' && r < 0.3 * (AN.mosh || 0))) {
-    moshAt = now; moshSeed = Math.random() * 97
-  } else if (kind === 'subject' && Math.random() < 0.2 * (AN.particles || 0)) partAt = now
+  // now and then a new subject bursts into particles (a morph stays soft, the collage has no single subject); in the
+  // set of its own (particles 1) most new subjects and some cuts do; a burst is not started again while one flies
+  if (kind === 'morph' || AN.copies > 1.5 || now - partAt < 2400) return
+  const part = AN.particles || 0, full = part >= 0.95
+  if (Math.random() < (kind === 'subject' ? (full ? 0.8 : 0.2 * part) : (full ? 0.35 : 0))) partAt = now
 }
 
 function texture (w, h, data) {
@@ -1256,10 +1249,9 @@ function frame (now) {
   gl.uniform1f(U.uInvert, AN.invert); gl.uniform1f(U.uHueShift, AN.hue); gl.uniform1f(U.uTunnel, AN.tunnel)
   gl.uniform1f(U.uCopies, AN.copies); gl.uniform1f(U.uSlots, atlasFilled); gl.uniform1f(U.uOutline, AN.outline)
   gl.uniform1f(U.uBeatClock, beatClock); gl.uniform1f(U.uAll, allPulse)
-  // datamosh (1.1 s) and particles (2.2 s): where they are in their course
-  const mt = (now - moshAt) / 1100, pt = (now - partAt) / 2200
+  // the particles (2.2 s): where they are in their course
+  const pt = (now - partAt) / 2200
   const partOn = pt >= 0 && pt < 1 && hasImage && AN.copies < 1.5
-  gl.uniform1f(U.uMosh, mt >= 0 && mt < 1 ? 1 - smooth(0.15, 1, mt) : 0); gl.uniform1f(U.uMoshSeed, moshSeed)
   gl.uniform1f(U.uDissolve, partOn ? smooth(0, 0.12, pt) * (1 - smooth(0.85, 1, pt)) : 0)
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, atlas || imgA); gl.uniform1i(U.uAtlas, 3)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -1284,8 +1276,10 @@ function frame (now) {
     if (!histFill) histMode = Math.floor(Math.random() * 3)
     if (!histFill || now - histAt >= 50) { histPush(tg.fb); histAt = now }   // one frame per 50 ms: 1.6 s deep
   } else histFill = 0
-  if (S.ascii) glyphs()
-  asciiMix += ((S.ascii ? 1 : 0) - asciiMix) * Math.min(1, dt * 3)
+  // ASCII: the switch in the effects, or its set in the list
+  const asciiOn = S.ascii || animSet === 'ascii'
+  if (asciiOn) glyphs()
+  asciiMix += ((asciiOn ? 1 : 0) - asciiMix) * Math.min(1, dt * 3)
   gl.useProgram(final)
   gl.viewport(0, 0, canvas.width, canvas.height)
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.tex); gl.uniform1i(UF.uT, 0)

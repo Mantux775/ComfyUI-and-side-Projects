@@ -70,7 +70,7 @@ from themes import THEMES, similar_thing, subject_for, swap_thing  # noqa: E402
 from words import CARRIERS, VARIANTS  # noqa: E402
 from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -987,7 +987,7 @@ class Engine:
                         ids, mask = ids.to(dev), mask.to(dev)
                         if not morphing:
                             code_seed = random.randrange(2**31)
-                        # for the page's transitions (datamosh on a new subject, not on a morph): what changed
+                        # for the page's transitions (particles on a new subject, none on a morph): what changed
                         changes += 1
                         change = f"{changes}:{'morph' if morphing else 'cut' if cut else 'subject'}"
                     if cut:

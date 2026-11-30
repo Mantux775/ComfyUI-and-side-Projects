@@ -10,7 +10,7 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.5.0.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.0/Jeveration-VJ-1.5.0.zip),
+1. Download [**Jeveration-VJ-1.5.1.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.1/Jeveration-VJ-1.5.1.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd`. Windows may warn because the file comes from the internet:
    Run (or More info, Run anyway). To update, unpack it over the old folder: Python, the packages and the models stay.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
@@ -43,12 +43,12 @@ picture, the music drives the motion. Experimental.
   subject cut out over a nebula, glow or aurora background. Now and then it comes several times, as a collage of the
   last pictures (its squares come in on the beat) or as a kaleidoscope, or only its outline glows in neon. A drop
   (the music comes back with force) brings a new subject, a zoom and either all squares of the collage at once or the
-  subject bursting into particles that come back together as the new one. A new subject may arrive as a datamosh
-  (blocks of the last picture smear on until the new one comes through), and in some sets the rows of the picture
-  show it a moment ago (slit-scan). As a test, the picture can be set in the letters of the word just sung (ASCII).
+  subject bursting into particles that come back together as the new one. In some sets the rows of the picture
+  show it a moment ago (slit-scan). Particles and slit-scan also have sets of their own in the list, and as a test
+  the picture can be set in the letters of the word just sung (ASCII).
 - **Frees the graphics memory** after 5 minutes without an open page.
 
-![Datamosh on a new subject, the subject bursting into particles on a drop, slit-scan rings and the subject set in the letters of the word just sung](images/new-effects.jpg)
+![The subject bursting into particles on a drop, slit-scan rings and the subject set in the letters of the word just sung](images/new-effects.jpg)
 
 ## Measured
 

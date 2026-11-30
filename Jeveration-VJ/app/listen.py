@@ -247,7 +247,8 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
             if all(o[0] != phrase for o in out):
                 out.append((phrase, score, key))
         elif (strict and det and not known and w.isalpha() and len(w) > 3 and w not in STOP and w not in NOT_A_THING
-              and not w.endswith(("ly", "ed"))):
+              and w not in GENERIC and not w.endswith(("ly", "ed", "ing"))):
+            # (not the common words the lists hold back, 'head', 'face'; not '-ing' forms: 'the feeding' came live)
             # in a song, a word the lists do not know right after 'the', 'my', 'a' (maybe with describing words in
             # between) is most likely a thing too ('the promise', 'a golden horizon'): Jeveration draws it as it is,
             # the lists frame the pictures less; it is drawn carried by a thing (unknown_thing, words.CARRIERS)
