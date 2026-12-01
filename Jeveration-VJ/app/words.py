@@ -104,9 +104,11 @@ bird animal insect water phone window watch bow pearl drone gun mother father br
 soldier army queen
 """.split())
 
-# The pictures of the most sung abstract words, each with alternatives: the engine draws one of them every time the word
-# comes (not one of the last two again): "feelings" came as butterflies every time. The recognition counts the first
-# one; the alternatives are only what is drawn.
+# The pictures of abstract words, each with alternatives: the engine draws one of them every time the word comes (not
+# one of the last half of them again): "feelings" came as butterflies every time, "voices" as a microphone. The
+# recognition counts the key; the alternatives are only what is drawn. A key that is itself a thing to draw ('fire',
+# 'rain', 'storm') only holds ways of showing that very thing; an abstract word with a symbol of its own gets a key of
+# its own ('voice', 'wisdom'), so a sung 'microphone' or 'owl' stays what it is.
 VARIANTS = {
     "heart": ["heart", "red roses", "swans forming a heart", "heart-shaped balloon", "lovebirds", "heart made of roses"],
     "colorful butterflies": ["colorful butterflies", "heart", "northern lights", "fireflies", "blooming lotus",
@@ -135,6 +137,106 @@ VARIANTS = {
     "sunrise": ["sunrise", "rooster", "steaming coffee cup"],
     # "minds" came as the brain every time
     "human brain": ["human brain", "maze", "light bulb", "spiral galaxy", "chess pieces", "thought bubbles"],
+    # "voices" came as a microphone every time, only shown another way
+    "voice": ["microphone", "face with an open mouth singing", "open mouth singing", "singing red lips",
+              "singer with closed eyes", "sound waves coming out of a mouth", "singing bird", "choir of singers",
+              "gramophone horn", "megaphone", "opera singer", "lips whispering into an ear", "parrot", "vintage radio"],
+    "rhythm": ["drum", "drum kit", "drumsticks", "metronome", "dancing feet", "speaker with pulsing rings"],
+    "bass": ["speaker", "bass guitar", "subwoofer", "double bass", "speaker with pulsing rings"],
+    "sound waves": ["sound waves", "speaker", "gramophone", "headphones", "ripples on water", "tuning fork"],
+    "dance": ["dancer", "ballet dancer", "breakdancer", "couple dancing tango", "disco dancer", "dancing shoes",
+              "dance floor with colored lights"],
+    "club": ["nightclub", "disco ball", "two turntables", "dance floor with laser beams", "crowd with raised hands"],
+    "drink": ["cocktail", "champagne glasses", "whisky glass with ice", "colorful cocktails", "beer mug"],
+    "wisdom": ["owl", "old books", "wise old man with a long beard", "ancient tree", "oil lamp", "crystal ball"],
+    "old books": ["old books", "library", "owl", "light bulb", "globe", "telescope"],
+    "chance": ["dice", "playing cards", "roulette wheel", "spinning coin", "wheel of fortune"],
+    "game": ["dice", "game controller", "chess board", "playing cards", "arcade machine"],
+    "four leaf clover": ["four leaf clover", "horseshoe", "lucky cat statue", "shooting star", "ladybug"],
+    "death": ["skull", "grim reaper", "black rose", "raven on a gravestone", "hourglass running out", "withered tree"],
+    "hell": ["flames", "river of lava", "devil mask", "fiery cave", "burning gates"],
+    "red liquid splash": ["red liquid splash", "red ink swirling in water", "single red drop", "red paint splatter"],
+    "red flames": ["red flames", "rose on fire", "tango dancers", "burning heart", "red silk"],
+    "fire": ["fire", "campfire", "burning torch", "wall of flames", "fire tornado", "burning match"],
+    "rain": ["rain", "rain on a window", "rainy street at night", "umbrella in the rain", "raindrops on leaves"],
+    "thunder": ["thunder", "lightning over the sea", "dark thunderclouds", "thunderstorm over a city"],
+    "storm": ["storm", "stormy sea with high waves", "tornado", "storm clouds over a field", "lighthouse in a storm"],
+    "swirling storm": ["swirling storm", "tornado", "exploding paint", "shattered glass", "tangled wires"],
+    "swirling vortex": ["swirling vortex", "melting clock", "top hat with playing cards", "kaleidoscope pattern",
+                        "spinning carousel"],
+    "moonlight": ["moon", "full moon over the sea", "moonlit lake", "wolf howling at the moon",
+                  "moonlight through a window"],
+    "starlight": ["stars", "shooting stars", "milky way", "starry sky over mountains", "fireflies"],
+    "outer space": ["galaxy", "astronaut floating in space", "planet with rings", "nebula", "rocket in space",
+                    "space station"],
+    "starry sky": ["starry sky", "northern lights", "waterfall", "glowing jellyfish", "child looking at the stars"],
+    "sunny sky": ["sunny sky", "sunflower field", "blue sky with white clouds", "sunny meadow"],
+    "sunset": ["sunset", "sunset over the sea", "sunset in the desert", "sunset behind palm trees", "city at sunset"],
+    "rising sun": ["rising sun", "sprouting seedling", "rainbow after the rain", "paper lanterns rising into the sky",
+                   "single candle in the dark"],
+    "smiling sun": ["smiling sun", "sunflowers", "balloons in the sky", "rainbow", "person jumping at sunset"],
+    "smiling face": ["smiling face", "laughing child", "smiling sun", "smiling flower", "laughing friends"],
+    "crescent moon": ["crescent moon", "sleeping cat", "bed with soft pillows", "dreamcatcher", "moon wearing a nightcap"],
+    "sunny beach": ["sunny beach", "ice cream cone", "beach umbrella", "surfboard", "watermelon slice",
+                    "pool with an inflatable flamingo"],
+    "snowy forest": ["snowy forest", "snowman", "snowflakes", "frozen lake", "cabin in the snow"],
+    "autumn leaves": ["autumn leaves", "pumpkins", "foggy autumn forest", "maple leaf", "acorns"],
+    "palm beach": ["palm beach", "hammock between palm trees", "cocktail on the beach", "airplane over the sea",
+                   "tropical island"],
+    "tropical island": ["tropical island", "waterfall in a jungle", "white sand beach", "pink flamingos in a lagoon"],
+    "white dove": ["white dove", "olive branch", "calm lake at dawn", "lotus flower", "zen garden"],
+    "cozy house": ["cozy house", "warm lit window at night", "fireplace", "little cottage", "house keys"],
+    "family portrait": ["family portrait", "family of ducks", "family picnic", "bird nest with chicks"],
+    "two lovers": ["two lovers", "couple holding hands", "couple kissing in the rain", "two silhouettes at sunset",
+                   "swans forming a heart"],
+    "two hands": ["two hands", "friends around a campfire", "friendship bracelets", "two dogs playing", "high five"],
+    "two figures hugging": ["two figures hugging", "two bears hugging", "teddy bear", "mother hugging her child"],
+    "red roses": ["red roses", "candle-lit dinner", "couple dancing under the stars", "gondola in venice",
+                  "box of chocolates"],
+    "blooming rose": ["blooming rose", "peacock", "cherry blossoms", "butterfly wings", "swan on a lake"],
+    "rain clouds": ["rain clouds", "rain on a window", "wilted flower", "lonely bench in the rain", "grey ocean"],
+    "a lone tree": ["a lone tree", "empty bench", "lone wolf", "single boat on a lake", "lighthouse alone at sea"],
+    "waving hand": ["waving hand", "train leaving the station", "ship sailing away", "empty bench",
+                    "paper boat drifting away"],
+    "open door": ["open door", "welcome mat", "open arms", "lit porch at night"],
+    "treasure map": ["treasure map", "compass", "explorer with a backpack", "pirate ship", "jungle temple",
+                     "hot air balloon over mountains"],
+    "winding road": ["winding road", "old suitcase", "train on a mountain track", "sailing ship",
+                     "footprints in the sand"],
+    "highway at night": ["highway at night", "neon highway", "light trails of cars", "open desert road"],
+    "speeding car": ["speeding car", "motorcycle", "rocket", "racing horse", "bullet train", "running cheetah"],
+    "futuristic city": ["futuristic city", "robot", "flying car", "hologram", "space colony"],
+    "old clock": ["old clock", "old photographs", "dusty attic", "vintage gramophone", "sepia street"],
+    "old photograph": ["old photograph", "polaroid photos on a string", "music box", "childhood toy", "film reel"],
+    "ancient ruins": ["ancient ruins", "pyramids", "old map", "knight in armor", "roman columns"],
+    "ancient palace": ["ancient palace", "roman colosseum", "golden throne", "castle on a hill", "emperor statue"],
+    "battlefield": ["battlefield", "crossed swords", "knight in armor", "burning castle", "warrior with a shield"],
+    "boxing gloves": ["boxing gloves", "boxer in the ring", "crossed swords", "martial artist kicking", "clenched fists"],
+    "raised fist": ["raised fist", "crowd with torches", "broken chains", "megaphone"],
+    "golden trophy": ["golden trophy", "gold medal", "laurel wreath", "winners podium", "confetti over a stadium"],
+    "golden crown": ["golden crown", "laurel wreath", "golden throne", "king on a throne", "golden statue"],
+    "golden star": ["golden star", "red carpet", "spotlight on a stage", "camera flashes", "microphone on a big stage"],
+    "gold bars": ["gold bars", "golden coins", "gold nugget", "golden treasure"],
+    "sparkling gold jewelry": ["sparkling gold jewelry", "diamond ring", "gold chain", "diamond", "golden watch"],
+    "glowing candle": ["glowing candle", "praying hands", "stained glass window", "lighthouse in a storm",
+                       "dove of light"],
+    "golden rays of light from the clouds": ["golden rays of light from the clouds", "stained glass window",
+                                             "glowing halo", "angel", "mountain top above the clouds"],
+    "shining light": ["shining light", "mirror", "open eye", "magnifying glass", "scales of justice", "clear crystal"],
+    "infinity symbol": ["infinity symbol", "endless staircase", "mirror tunnel", "spiral galaxy",
+                        "snake biting its tail"],
+    "locked box": ["locked box", "keyhole", "golden key", "hidden door in a bookshelf", "envelope with a wax seal"],
+    "foggy forest": ["foggy forest", "magnifying glass", "hooded figure", "maze in the fog", "crystal ball"],
+    "police lights": ["police lights", "police car at night", "handcuffs", "detective with a magnifying glass",
+                      "searchlight"],
+    "warning lights": ["warning lights", "rattlesnake", "cliff edge", "burning fuse", "shark fin"],
+    "falling apple": ["falling apple", "astronaut floating", "planet in orbit", "falling feather", "skydiver"],
+    "neon lights": ["neon lights", "city lights at night", "fairy lights", "laser beams", "glowing lanterns"],
+    "angel wings": ["angel wings", "eagle wings", "butterfly wings", "dragon wings", "feathered wings"],
+    "christmas tree": ["christmas tree", "santa claus", "snowman", "gift boxes", "reindeer", "gingerbread house"],
+    "birthday cake": ["birthday cake", "gift boxes", "party balloons", "cupcake with a candle"],
+    "wedding cake": ["wedding cake", "wedding rings", "bridal bouquet", "wedding arch with flowers"],
+    "jack o lantern": ["jack o lantern", "witch hat", "ghost", "bats in front of a full moon", "haunted house"],
 }
 
 # Abstract words from songs and speech -> something to draw
@@ -151,47 +253,51 @@ PICTURES = {
     "fame": "golden star", "glory": "golden crown", "power": "lightning", "energy": "lightning",
     "magic": "magic sparkles", "spirit": "glowing spirit", "soul": "glowing spirit", "faith": "glowing candle",
     "hope": "rising sun", "dream": "dreamy clouds", "dreams": "dreamy clouds", "nightmare": "dark shadows",
-    "fear": "dark shadows", "darkness": "dark shadows", "shadow": "dark shadow", "shadows": "dark shadows",
-    "light": "rays of light", "sunshine": "sun", "moonlight": "moon", "starlight": "stars",
+    "fear": "dark shadows", "darkness": "dark shadows", "shadow": "dark shadows", "shadows": "dark shadows",
+    "light": "rays of light", "sunshine": "sun", "moonlight": "moonlight", "starlight": "starlight",
     "midnight": "starry night sky", "night": "starry night sky", "tonight": "starry night sky", "day": "sunny sky",
     "morning": "sunrise", "evening": "sunset", "summer": "sunny beach", "winter": "snowy forest",
     "autumn": "autumn leaves", "time": "clock", "eternity": "infinity symbol", "infinity": "infinity symbol",
-    "life": "tree of life", "death": "skull", "heaven": "golden clouds", "hell": "flames",
+    "life": "tree of life", "death": "death", "heaven": "golden clouds", "hell": "hell",
     "paradise": "tropical island", "world": "planet earth", "music": "musical notes", "song": "musical notes",
-    "songs": "musical notes", "melody": "musical notes", "rhythm": "drum", "beat": "drum", "bass": "speaker",
-    "sound": "sound waves", "voice": "microphone", "noise": "sound waves", "memory": "old photograph",
-    "memories": "old photographs", "past": "old clock", "future": "futuristic city", "history": "ancient ruins",
+    "songs": "musical notes", "melody": "musical notes", "rhythm": "rhythm", "beat": "rhythm", "bass": "bass",
+    "sound": "sound waves", "voice": "voice", "noise": "sound waves", "memory": "old photograph",
+    "memories": "old photograph", "past": "old clock", "future": "futuristic city", "history": "ancient ruins",
     "journey": "winding road", "adventure": "treasure map", "home": "cozy house", "family": "family portrait",
     "friendship": "two hands", "truth": "shining light", "secret": "locked box", "secrets": "locked box",
-    "mystery": "foggy forest", "wonder": "starry sky", "beauty": "blooming rose", "wisdom": "owl",
-    "knowledge": "old books", "luck": "four leaf clover", "chance": "dice", "game": "dice", "games": "dice",
+    "mystery": "foggy forest", "wonder": "starry sky", "beauty": "blooming rose", "wisdom": "wisdom",
+    "knowledge": "old books", "luck": "four leaf clover", "chance": "chance", "game": "game", "games": "game",
     "crime": "police lights", "danger": "warning lights", "speed": "speeding car", "gravity": "falling apple",
-    "space": "galaxy", "chaos": "swirling storm", "madness": "swirling vortex", "revolution": "raised fist",
-    "rebellion": "raised fist", "empire": "ancient palace", "dance": "dancer", "heartbeat": "heart",
+    "space": "outer space", "chaos": "swirling storm", "madness": "swirling vortex", "revolution": "raised fist",
+    "rebellion": "raised fist", "empire": "ancient palace", "dance": "dance", "heartbeat": "heart",
     "storms": "storm", "skies": "sky", "summertime": "sunny beach", "christmas": "christmas tree",
     "birthday": "birthday cake", "halloween": "jack o lantern", "wedding": "wedding cake", "holiday": "palm beach",
     "vacation": "palm beach", "goodbye": "waving hand", "farewell": "waving hand", "welcome": "open door",
     "sleep": "crescent moon", "dreaming": "dreamy clouds", "rain": "rain", "thunder": "thunder", "fire": "fire",
-    "smile": "smiling face", "smiles": "smiling faces", "god": "golden rays of light from the clouds",
-    "blood": "red liquid splash", "club": "nightclub", "police": "police lights", "fight": "boxing gloves",
+    "smile": "smiling face", "smiles": "smiling face", "god": "golden rays of light from the clouds",
+    "blood": "red liquid splash", "club": "club", "police": "police lights", "fight": "boxing gloves",
     "fighter": "boxer", "champion": "golden trophy", "champions": "golden trophy", "highway": "highway at night",
     "lights": "neon lights", "wings": "angel wings", "gold": "gold bars", "bling": "sparkling gold jewelry",
     "buddha": "golden buddha statue", "chopstick": "chopsticks", "chopsticks": "chopsticks",
-    "boogie": "dancer", "loco": "swirling vortex", "crazy": "swirling vortex", "drink": "cocktail",
-    "drinks": "cocktails",
+    "boogie": "dance", "loco": "swirling vortex", "crazy": "swirling vortex", "drink": "drink",
+    "drinks": "drink",
 }
 
 # common in songs and little to draw on their own: a more particular thing in the same line wins
 GENERIC = set("""man woman boy girl child children baby people person kid lady guy family couple crowd face head hand
 eye eyes lips mouth heart body sky sun moon star stars fire water road street city town car house room door window bed
 phone light night day world time home life love animal mother father brother sister friend grandma grandpa""".split())
+# of those, the ones that mostly address someone in a song ("oh baby", "hey girl"): never a picture of their own; the
+# other common things ('head', 'eyes', 'sky') come now and then (listen.COMMON_CHANCE)
+ADDRESS = set("""man woman boy girl child children baby people person kid lady guy family couple crowd body animal
+mother father brother sister friend grandma grandpa""".split())
 
 # also verbs: they only count after an article or a describing word ("a bear"), or said alone ("bear")
 VERBISH = set("""bear duck fly bat ring watch rock match park train wave kiss dance fire rain light swing fall spring
 saw star shine cry smile rose bark roar seal drum ball box fan fence file pen pipe plant play record row ship sink
 slide spark spray stamp stick strike tank tie toast top trip trumpet whistle wind wing bowl bow lead pet brush comb
 cook dress drill hammer iron jam jet kick lock mask nail paddle paint pitch race rake ram rule sail sled ski skate
-storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hope love hug shoot shot fight
+storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hope love hug shoot shot fight head
 """.split())
 DETERMINERS = set("""a an the my your his her its our their this that these those some every no one two three four
 five many few several each another""".split())
@@ -253,6 +359,8 @@ COMPOUNDS = {
     "killer whale": "orca", "blue whale": "blue whale", "great white": "great white shark",
 }
 DRAWABLE |= set(COMPOUNDS.values())
+# common things that were missing altogether: 'voices in my head' could never bring the head
+DRAWABLE |= {"head", "bed", "room"}
 
 # words after which a describing word says how something is, not which thing ('the stars are shining bright')
 COPULA = set("""is are was were be been being am seem seems seemed look looks looked feel feels felt become becomes

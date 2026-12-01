@@ -281,9 +281,13 @@ def subject_for(family: str | None, avoid=(), seen=()) -> tuple[str, str]:
 # Another way to show a thing that was recognized, so it looks different each time it comes: Jeveration draws nearly the
 # same picture for the same words, also from other random states (a glowing dog leapt the same way four times), while
 # these words changed the picture every time (tested on dog, eagle, guitar)
-ACTIONS = ["sleeping", "running", "sitting", "leaping", "curled up", "turning around", "dancing", "with its eyes closed"]
+# three of the first eight states were breaking ("broken" came again and again): more that are not
+ACTIONS = ["sleeping", "running", "sitting", "leaping", "curled up", "turning around", "dancing", "with its eyes closed",
+           "playing", "walking", "looking up at the sky", "spinning around"]
 STATES = ["broken {}", "melting {}", "{} wrapped in vines", "{} in a glass dome", "{} covered in flowers",
-          "{} frozen in ice", "{} shattering into shards", "{} floating in pieces"]
+          "{} frozen in ice", "{} shattering into shards", "{} floating in pieces", "{} in a soap bubble",
+          "{} surrounded by butterflies", "{} covered in snow", "{} dissolving into stars", "{} in a whirlwind of petals",
+          "{} under water with bubbles", "{} wrapped in ribbons of light", "{} on a floating island"]
 
 
 def depict(thing: str, family: str | None, creature: bool) -> str | None:

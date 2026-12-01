@@ -27,14 +27,16 @@ from pathlib import Path
 import numpy as np
 
 import models as modelfiles
-from words import (ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, NOT_A_THING, ONOMATOPOEIA, PICTURES, STOP,
-                   SYNONYMS, VERBISH)
+from words import (ADDRESS, ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, NOT_A_THING, ONOMATOPOEIA,
+                   PICTURES, STOP, SYNONYMS, VERBISH)
 
 RATE = 48000
 KEEP_S = 30
 VAD_RATE = 16000
 LYRIC_EVERY = 3.0    # a thing sung stays at least this long (1 s felt too fast)
 LYRIC_STALE = 4.0    # a thing sung that had to wait longer than this is dropped: rather the next one than a late one
+COMMON_CHANCE = 1 / 3  # a common thing sung ('head', 'eyes', 'sky') comes with this chance per reading
+THEME_CHANCE = 0.5     # a line without a thing of its own brings the song's theme only every other time
 
 # a sound label (what CLAP hears) -> the subject to draw
 SOUNDS = {
@@ -358,11 +360,13 @@ def said_word(text: str, phrase: str, key: str) -> str:
 
 def things_sung(text: str, animals: bool = True, recent: Recent | None = None,
                 now: float | None = None) -> list[tuple[str, str]]:
-    """every thing of a sung line that can be drawn, in the order sung, as (thing, the word sung for it): the particular
-    things and the pictures of abstract words ('love' is a heart); a line with only common things ('girl', 'sky') keeps
-    the song's theme, the particular thing sung most often lately (word "": nothing new was sung), or else its first
-    common thing. Before, a reading gave one thing and the others were lost: live about half of the things heard never
-    became a picture."""
+    """every thing of a sung line that can be drawn, in random order, as (thing, the word sung for it): the particular
+    things, the pictures of abstract words ('voices': a voice) and now and then a common thing (COMMON_CHANCE: 'voices
+    in my head' brought the voice every time, never the head), never someone addressed ('baby', 'girl'); a line with
+    nothing else brings the song's theme every other time (THEME_CHANCE), the particular thing sung most often lately
+    (word "": nothing new was sung): a word misheard twice ('egg') came back with every such line. Otherwise nothing,
+    and the music's subjects go on. Before, a reading gave one thing and the others were lost: live about half of the
+    things heard never became a picture."""
     c = candidates(text, strict=True, animals=animals)
     if not c:
         return []
@@ -372,7 +376,9 @@ def things_sung(text: str, animals: bool = True, recent: Recent | None = None,
             recent.add(key, now, recent.per_reading * n)
     out = []
     for phrase, _, key, _ in c:
-        if (_specific(key) or (key in _ABSTRACT and key not in GENERIC)) and phrase not in [p for p, _ in out]:
+        if key in GENERIC and (key in ADDRESS or random.random() >= COMMON_CHANCE):
+            continue
+        if phrase not in [p for p, _ in out]:
             out.append((phrase, said_word(text, phrase, key)))
     if out:
         # chance decides which of them comes first, not the order sung: the newest line replaces what waits, so the
@@ -380,7 +386,7 @@ def things_sung(text: str, animals: bool = True, recent: Recent | None = None,
         random.shuffle(out)
         return out
     theme = recent.theme(now) if recent is not None else ""
-    return [(theme, "")] if theme else [(c[0][0], said_word(text, c[0][0], c[0][2]))]
+    return [(theme, "")] if theme and random.random() < THEME_CHANCE else []
 
 
 def _drowned(ring: "Ring", win: np.ndarray, start: int, s0: int, s1: int) -> bool:

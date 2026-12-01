@@ -2,7 +2,8 @@
 
 Live visuals for music, words and sounds on your own NVIDIA card. [Jeveration](https://github.com/Carol-lyh/Jeveration)
 draws about eight 512 × 512 pictures per second and morphs between them; what you say or what is sung becomes the
-picture, the music drives the motion. Experimental.
+picture, the music drives the motion, and practically no picture ever comes twice ([why](#every-picture-is-new)).
+Experimental.
 
 <a href="https://youtu.be/m6s1qV17oMg"><img src="https://img.youtube.com/vi/m6s1qV17oMg/maxresdefault.jpg" width="49%" alt="Video: Jeveration-VJ with a skull in rainbow smoke over a green nebula"></a> <a href="https://youtu.be/ymVXcdXDNq0"><img src="https://img.youtube.com/vi/ymVXcdXDNq0/maxresdefault.jpg" width="49%" alt="Video: Jeveration-VJ with a turquoise glitter shoe and ink splashes"></a>
 
@@ -10,7 +11,7 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.5.2.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.2/Jeveration-VJ-1.5.2.zip),
+1. Download [**Jeveration-VJ-1.5.3.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.3/Jeveration-VJ-1.5.3.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd` (if Windows warns: More info, Run anyway). To update, unpack
    it over the old folder.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
@@ -26,13 +27,15 @@ picture, the music drives the motion. Experimental.
 - **Listens** to the microphone (your words) and to the sound of this PC (the music and its singing) at once.
 - **Words become the picture:** sung and spoken words (English). Whisper large-v3-turbo reads the voice split off the
   music at the end of each sung line and at least every 2 seconds; a thing sung is on the screen about 1.8 s later,
-  for at least 3 seconds. Common abstract words have several pictures ("feelings": butterflies, northern lights,
-  fireflies …), words the lists do not know come carried by a thing ("destiny": a comet of destiny). The status
-  shows the word and its picture.
+  for at least 3 seconds. Abstract words have several pictures each ("feelings": butterflies, northern lights,
+  fireflies …), words the lists do not know come carried by a thing ("destiny": a comet of destiny). Common things
+  such as "head" or "eyes" come now and then, someone addressed ("baby", "girl") never. The status shows the
+  word and its picture.
 - **Between words, the music's subjects:** thousands per music style (a neon fox for electro, a fox wearing a gold
   chain for hip-hop), or your own. Now and then a similar subject follows and the picture morphs into it.
-- **VJ animation on the beat:** six sets that switch by themselves, collage, kaleidoscope, neon outline; on a drop the
-  subject bursts into particles. As a test, the picture can be set in the letters of the word just sung (ASCII).
+- **VJ animation on the beat:** seven sets that switch by themselves, now and then with multiples, collage,
+  kaleidoscope or neon outline (tick which may come); on a drop the subject bursts into particles. As a test, the
+  picture can be set in the letters of the word just sung (ASCII). Every control explains itself on mouse-over.
 - **Frees the graphics memory** after 5 minutes without an open page.
 
 ![The subject bursting into particles on a drop, and the subject set in the letters of the word just sung](images/new-effects.jpg)
@@ -41,9 +44,14 @@ picture, the music drives the motion. Experimental.
 
 Jeveration draws nearly the same picture for the same words, so the words change every time: each subject gets a
 colour, a material, a look and often something it does or something that happened to it ("a chipmunk leaping", "a
-broken burning guitar"), more than 25 million descriptions per music style. The same subject never comes twice in a
-session, and a word recognized again comes another way ("a neon dog", "a dog sleeping"). On top, every picture starts
-from its own random state, so practically no picture is ever drawn twice.
+broken burning guitar"), more than 25 million descriptions per music style, and none of the music's subjects comes
+twice in a session. A word sung again comes another way each time: abstract words have several pictures ("voices": a
+face singing, an open mouth, a choir, a microphone …), and a picture or a way of showing a thing comes back only
+after several others. On top, every picture starts from its own random state, so practically no picture is ever
+drawn twice.
+
+What can still repeat: the things of a chorus (sung again, they come again, each time another way), the looks of a
+music style (four or five each, never one of the last two again) and a word Whisper misheard.
 
 ## Measured
 
@@ -51,7 +59,7 @@ RTX 5060 Ti 16 GB, Windows 11:
 
 | What | Measured |
 |---|---|
-| Pictures per second | about 8 (85 ms per picture), up to 11.5 |
+| Pictures per second | about 8 (85 ms per picture), up to 11.5; the slider goes to 30 for faster cards |
 | Graphics memory with the Windows desktop | 12.4 of 16 GB |
 | Start until ready | about 30 s |
 | Things sung that can be drawn, heard / shown (4 songs) | 68 of 72 / 46 |

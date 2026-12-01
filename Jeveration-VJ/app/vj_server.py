@@ -70,7 +70,7 @@ from themes import CREATURES, THEMES, depict, similar_thing, subject_for, swap_t
 from words import CARRIERS, CREATURE_WORDS, VARIANTS  # noqa: E402
 from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -120,8 +120,8 @@ DEFAULTS = {
     "subjects": [],           # my subjects (one per line in the page): between words and sounds they come at random
     "style": "auto",          # the look; auto follows the music style
     "speed": 0.2,             # morph progress per 0.2 s (1 = a new seed every 0.2 s), the same at any picture rate
-    "fps": 8.0,               # pictures per second to aim for (an RTX 5060 Ti draws up to about 11 with CUDA graphs;
-                              # 8 leaves the card room for the ears)
+    "fps": 8.0,               # pictures per second to aim for, up to 30 for faster cards (an RTX 5060 Ti draws up to
+                              # about 11.5 with CUDA graphs; 8 leaves the card room for the ears)
     "cuts": "random",         # jump to a new picture on a beat: off, random (about every third beat) or every
     "change_beats": 6,        # a new subject after about so many beats (at random between half and one and a half)
     "paused": False,
@@ -169,7 +169,7 @@ def clean(raw: dict, base: dict) -> dict:
         if "speed" in raw:
             s["speed"] = max(0.01, min(float(raw["speed"]), 1.0))
         if "fps" in raw:
-            s["fps"] = max(0.5, min(float(raw["fps"]), 12.0))
+            s["fps"] = max(0.5, min(float(raw["fps"]), 30.0))
         if raw.get("cuts") in ("off", "random", "every"):
             s["cuts"] = raw["cuts"]
         if "change_beats" in raw:
@@ -605,6 +605,7 @@ class Engine:
         self._var_key = None        # the subject the current variation belongs to
         self._var_subject = ""      # ... with its colour and material
         self._var_look = None       # ... and its look
+        self._looks = collections.deque(maxlen=2)   # the last looks: not again right away
         self._revary = False        # a cut: the same subject in another variation
         self._morph = None          # the next subject is a similar one: ("thing", old, new) or ("look",)
         self._morphing = False      # this picture morphs into a similar subject: no cut, the same code seed
@@ -703,7 +704,7 @@ class Engine:
         return self._subject
 
     def _variant(self, thing: str, kind: str = "", family: str | None = None) -> str:
-        """one of the pictures of a thing that has several (words.VARIANTS), not one of the last two again; the popup
+        """one of the pictures of a thing that has several (words.VARIANTS), not one of the last half again; the popup
         then shows the word sung and this picture ('feelings → northern lights'). A sung word the lists do not know
         comes carried by a thing at random ('a comet of destiny'): as it was, Jeveration wrote half of them as letters.
         Any other word or thing recognized comes in another way each time ('a neon dog', 'a glowing dog sleeping',
@@ -711,19 +712,24 @@ class Engine:
         options = VARIANTS.get(thing)
         if not options:
             if kind == "lyric" and unknown_thing(thing):
-                return f"{random.choice(CARRIERS)} of {thing}"
+                used = self._variants.setdefault("carriers", collections.deque(maxlen=6))
+                carrier = random.choice([c for c in CARRIERS if c not in used])
+                used.append(carrier)
+                return f"{carrier} of {thing}"
             if kind in ("lyric", "speech"):
                 head = thing.split()[-1]
                 creature = head in CREATURE_WORDS or head.rstrip("s") in CREATURE_WORDS or head in CREATURES
-                last = self._variants.get(("depict", thing))
-                for _ in range(4):        # not the same way twice in a row
+                used = self._variants.setdefault(("depict", thing), collections.deque(maxlen=4))
+                for _ in range(8):        # not one of the last four ways again
                     pick = depict(thing, family, creature) or thing
-                    if pick != last:
+                    if pick not in used:
                         break
-                self._variants[("depict", thing)] = pick
+                used.append(pick)
                 return pick
             return thing
-        used = self._variants.setdefault(thing, collections.deque(maxlen=min(2, len(options) - 1)))
+        # a picture comes again only after half of the others (at least two others when there are enough)
+        n = len(options)
+        used = self._variants.setdefault(thing, collections.deque(maxlen=max(min(2, n - 1), n // 2)))
         pick = random.choice([o for o in options if o not in used] or options)
         used.append(pick)
         return pick
@@ -764,7 +770,8 @@ class Engine:
             return s["style"]
         theme = THEMES.get(ears.get("music") or "")
         looks = theme[1] if theme else [k for k in STYLES if k not in ("none", "photo")]
-        return random.choice([x for x in looks if x != self._var_look] or looks)
+        return random.choice([x for x in looks if x not in self._looks] or [x for x in looks if x != self._var_look]
+                             or looks)
 
     def _prompt(self, s, f):
         ears = EARS.snapshot() if EARS else {}
@@ -809,6 +816,7 @@ class Engine:
                     if (subject, look) not in self._used:
                         break
             self._var_subject, self._var_look = subject, look
+            self._looks.append(look)
             self._used.append((subject, look))
         style = STYLES[self._var_look]
         self.info.update(source=kind, shown=shown, said=said)

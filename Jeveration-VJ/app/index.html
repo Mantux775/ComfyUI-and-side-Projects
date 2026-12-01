@@ -51,6 +51,8 @@
   label.f.wide { grid-template-columns: 112px 1fr; }
   label.c { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
   .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .picks { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 8px; }
+  .picks label { display: flex; gap: 5px; align-items: center; font-size: 12px; cursor: pointer; }
   .row select { flex: 1; }
   select, input[type=text], textarea { width: 100%; box-sizing: border-box; background: #12121b; color: var(--fg);
     border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; }
@@ -148,6 +150,8 @@
 
   <details class="sec">
     <summary data-de="Bilder" data-en="Pictures"></summary>
+  <label class="f"><span data-de="Bilder/s" data-en="Pictures/s"></span> <input type="range" id="fps" min="1" max="30" step="0.5"><span class="val" id="fps-v"></span></label>
+  <div class="note" id="fps-warn" hidden></div>
   <label class="f wide"><span>Look</span> <select id="style">
     <option value="auto" data-de="Automatisch: wechselnd, passend zum Musikstil" data-en="Auto: changing, to fit the music style"></option>
     <option value="space" data-de="Weltraum" data-en="Space"></option>
@@ -168,7 +172,6 @@
     <option value="none" data-de="Wie geschrieben" data-en="As written"></option>
   </select></label>
   <label class="f"><span data-de="Morph-Tempo" data-en="Morph speed"></span> <input type="range" id="speed" min="0.02" max="0.6" step="0.01"><span class="val" id="speed-v"></span></label>
-  <label class="f"><span data-de="Bilder/s" data-en="Pictures/s"></span> <input type="range" id="fps" min="1" max="10" step="0.5"><span class="val" id="fps-v"></span></label>
   <label class="f wide"><span data-de="Schnitt auf den Beat" data-en="Cut on the beat"></span> <select id="cuts">
     <option value="off" data-de="Aus (nur morphen)" data-en="Off (morph only)"></option>
     <option value="random" data-de="Zufällig (etwa jeder dritte Beat)" data-en="Random (about every third beat)"></option>
@@ -186,6 +189,10 @@
     <button id="dice" data-de="🎲 Zufall" data-en="🎲 Random"></button>
   </div>
   <div class="hint" id="preset-now"></div>
+  <div id="auto-pick">
+    <div class="hint" data-de="Im automatischen Wechsel (ohne Haken = ausgeschlossen):" data-en="In the automatic switching (unticked = left out):"></div>
+    <div class="picks" id="picks"></div>
+  </div>
   </details>
 
   <details class="sec" id="fx">
@@ -259,6 +266,94 @@ document.documentElement.lang = DE ? 'de' : 'en'
 for (const el of document.querySelectorAll('[data-de]')) el.textContent = DE ? el.dataset.de : el.dataset.en
 const $ = (id) => document.getElementById(id)
 
+// a hint on mouse-over for every control: [German, English], set on its row
+const TIPS = {
+  fs: ['Vollbild an oder aus (auch F oder Doppelklick)', 'Full screen on or off (also F or a double click)'],
+  'models-go': ['Lädt die fehlenden Modelle herunter, einmalig.', 'Downloads the missing models, once.'],
+  go: ['Startet die Bilder; der Browser fragt dabei nach dem Mikrofon.', 'Starts the pictures; the browser asks for the microphone.'],
+  'mic-on': ['Hört deine Wörter (und Geräusche, wenn eingeschaltet). Rechts das Mikrofon wählen.',
+    'Hears your words (and sounds, when switched on). Choose the microphone on the right.'],
+  'sys-on': ['Hört die Musik dieses PCs samt Gesang. Rechts das Ausgabegerät wählen, auf dem die Musik läuft.',
+    'Hears the music on this PC, singing included. Choose the output it plays on, on the right.'],
+  sens: ['Wie stark Bewegung und Beats auf die Musik ansprechen; bei leiser Musik höher stellen.',
+    'How strongly motion and beats respond to the music; set it higher for quiet music.'],
+  order: ['Was zum Motiv wird: Gesprochenes und Gesang, auf Wunsch auch Geräusche, oder nur Musik-Motive ohne Wörter.',
+    'What becomes the subject: speech and singing, sounds too if you like, or only music subjects without words.'],
+  subjects: ['Eigene Motive auf Englisch, eins pro Zeile; sie kommen zwischen den Wörtern zufällig. Leer: Motive passend zum Musikstil.',
+    'Your own subjects, one per line; they come between the words at random. Empty: subjects that fit the music style.'],
+  change_beats: ['Wie lange ein Musik-Motiv bleibt, in Beats: zufällig zwischen der Hälfte und dem Anderthalbfachen, ohne Beats 20 s.',
+    'How long a music subject stays, in beats: at random between half and one and a half times this, 20 s without beats.'],
+  pause: ['Hält die Bilderzeugung an; das letzte Bild bleibt, die Animation läuft weiter.',
+    'Stops drawing pictures; the last picture stays, the animation keeps running.'],
+  fps: ['Neue Bilder pro Sekunde: mehr wirkt flüssiger, nicht schneller. 8 lässt dem Zuhören Luft. Eine RTX 5060 Ti schafft höchstens etwa 12, mehr nur eine stärkere Karte.',
+    'New pictures per second: more looks smoother, not faster. 8 leaves room for listening. An RTX 5060 Ti manages about 12 at most, more needs a faster card.'],
+  style: ['Der Stil der Bilder: automatisch wechselnd, passend zum Musikstil, oder fest einer.',
+    'The style of the pictures: changing automatically to fit the music style, or a fixed one.'],
+  speed: ['Wie schnell sich ein Bild ins nächste verwandelt; laute Musik verwandelt schneller.',
+    'How fast one picture turns into the next; loud music turns faster.'],
+  cuts: ['Springt auf dem Beat zu einem neuen Bild desselben Motivs, statt zu morphen: aus, zufällig (etwa jeder dritte Beat, höchstens alle 2 s) oder auf jedem Beat.',
+    'Jumps to a new picture of the same subject on the beat instead of morphing: off, at random (about every third beat, at most every 2 s) or on every beat.'],
+  fade: ['Längste Überblendung zwischen zwei Bildern; sie endet spätestens, wenn das nächste kommt.',
+    'The longest crossfade between two pictures; it ends at the latest when the next one comes.'],
+  preset: ['Animations-Set: automatisch wechselnd alle 16 bis 32 Beats (darunter ankreuzen, was dabei vorkommt), oder fest eines; „Eigene Mischung“ nimmt die Effekte unten.',
+    'Animation set: switching by itself every 16 to 32 beats (tick below what may come), or a fixed one; “Own mix” uses the effects below.'],
+  dice: ['Würfelt eine neue eigene Mischung der Effekte.', 'Rolls a new own mix of the effects.'],
+  spin: ['Gibt dem Motiv auf jedem Beat einen Stoß, mal links, mal rechts herum; die Schwerkraft holt es zurück.',
+    'Gives the subject a push on every beat, one way or the other; gravity pulls it back.'],
+  gravity: ['Wie stark sich das Motiv wieder aufrichtet; ganz rechts steht es nie kurz auf dem Kopf.',
+    'How strongly the subject rights itself; all the way right it never stands on its head for a moment.'],
+  sway: ['Das Motiv neigt sich langsam hin und her.', 'The subject tilts slowly back and forth.'],
+  drift: ['Das Motiv treibt langsam um die Bildmitte.', 'The subject drifts slowly around the middle.'],
+  warp: ['Wellige Verzerrung, stärker mit dem Bass.', 'A wavy warp, stronger with the bass.'],
+  pulse: ['Das Motiv wird mit dem Bass größer.', 'The subject grows with the bass.'],
+  zoom: ['Kurzer Zoom auf jedem Beat.', 'A short zoom on every beat.'],
+  shake: ['Kurzes Wackeln auf jedem Beat.', 'A short shake on every beat.'],
+  flash: ['Das Motiv leuchtet auf dem Beat auf; ab etwa 0,7 blitzt das ganze Bild hell.',
+    'The subject lights up on the beat; from about 0.7 the whole picture flashes bright.'],
+  invert: ['Kehrt die Farben des Motivs auf starken Beats um.', 'Inverts the colours of the subject on strong beats.'],
+  split: ['Rot und Blau laufen auseinander, auf dem Beat und mit den Höhen.', 'Red and blue drift apart, on the beat and with the treble.'],
+  glitch: ['Bildstreifen springen seitlich, vor allem auf dem Beat.', 'Slices of the picture jump sideways, mostly on the beat.'],
+  pixel: ['Grobe Pixel, am gröbsten auf dem Beat.', 'Coarse pixels, coarsest on the beat.'],
+  hue: ['Die Farben des Motivs wandern durch den Farbkreis, auf dem Beat ein Stück weiter.',
+    'The colours of the subject wander around the colour wheel, a step further on the beat.'],
+  trails: ['Ältere Bilder bleiben als Nachleuchten stehen.', 'Earlier frames linger as an afterglow.'],
+  tunnel: ['Die Spuren drehen sich und fliegen in die Tiefe wie ein Tunnel (wirkt nur mit Spuren).',
+    'The trails turn and fly into the depth like a tunnel (works only with trails).'],
+  outline: ['Nur die Umrisse des Motivs leuchten in Neon, der Bass macht sie dicker.',
+    'Only the outlines of the subject glow in neon, the bass makes them thicker.'],
+  particles: ['Wie oft das Motiv beim Drop oder bei einem neuen Motiv in Partikel zerstäubt, die sich zum neuen Motiv zusammensetzen.',
+    'How often the subject bursts into particles on a drop or a new subject; they come back together as the new one.'],
+  kaleido: ['Spiegelt das Motiv in 3 bis 8 Segmenten.', 'Mirrors the subject into 3 to 8 segments.'],
+  mirror: ['Spiegelt das Motiv links und rechts, oben und unten oder vierfach.', 'Mirrors the subject left and right, top and bottom, or four ways.'],
+  copies: ['Das Motiv 2- bis 6-mal nebeneinander oder im Raster; „Collage“ zeigt die letzten Bilder als Schachbrett.',
+    'The subject 2 to 6 times side by side or in a grid; “Collage” shows the last pictures as a chessboard.'],
+  'ascii-on': ['Test: setzt das Bild aus den Buchstaben des gesungenen Worts zusammen.', 'Test: sets the picture in the letters of the word just sung.'],
+  bg: ['Was hinter dem Motiv liegt: rund um das Bild und, wenn es freigestellt ist, auch direkt dahinter.',
+    'What lies behind the subject: around the picture and, when it is cut out, right behind it too.'],
+  key: ['Macht den schwarzen Grund um das Motiv durchsichtig (dunkle Stellen im Motiv bleiben), es schwebt über dem Hintergrund.',
+    'Makes the black around the subject transparent (dark parts inside it stay), it floats over the background.'],
+  size: ['Wie groß das Motiv im Bild ist.', 'How big the subject is on the screen.'],
+  'hud-on': ['Zeigt die Statuszeile und jedes erkannte Wort groß in der Mitte (Taste H).',
+    'Shows the status line and each recognized word large in the middle (key H).'],
+  reset: ['Alle Einstellungen zurück auf die Vorgabe; deine Motivliste bleibt.', 'All settings back to the defaults; your list of subjects stays.'],
+}
+for (const [id, [de, en]] of Object.entries(TIPS)) {
+  const el = $(id)
+  if (el) (el.closest('.src') || el.closest('label') || el).title = DE ? de : en
+}
+
+// above 12 pictures per second only a faster card keeps up (an RTX 5060 Ti draws about 12 at most): a warning under
+// the slider, with the rate the pictures come at right now
+let picsNow = 0
+function fpsWarn () {
+  const w = $('fps-warn')
+  w.hidden = !(S.fps > 12)
+  if (w.hidden) return
+  const now = picsNow > 0 ? (DE ? ` Gerade: ${picsNow.toFixed(1).replace('.', ',')}.` : ` Right now: ${picsNow.toFixed(1)}.`) : ''
+  w.textContent = t('Über 12 nur mit stärkerer Karte: Eine RTX 5060 Ti schafft höchstens etwa 12.',
+    'Above 12 only with a faster card: an RTX 5060 Ti manages about 12 at most.') + now
+}
+
 // ------------------------------------------------------------------ animation sets (common VJ looks)
 // the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
 const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
@@ -281,6 +376,27 @@ const PRESETS = {
   ascii: { name: t('ASCII aus dem gesungenen Wort (Test)', 'ASCII from the sung word (test)'), drift: 0.4, sway: 0.3,
     zoom: 0.5, pulse: 0.3, warp: 0.2 },
 }
+// what the automatic switching may use: the sets, and the extras it mixes in now and then (also on a drop); S.skip
+// holds what the user left out, so a new set or extra is in by default
+const AUTO_SETS = ['pulse', 'tunnel', 'float', 'strobe', 'glitch', 'liquid', 'particles']
+const SET_TIPS = {
+  pulse: t('Das Motiv pumpt mit dem Bass, Zoom auf den Beat.', 'The subject pumps with the bass, a zoom on the beat.'),
+  tunnel: t('Spuren, die sich drehen und wie ein Tunnel in die Tiefe fliegen.', 'Trails that turn and fly into the depth like a tunnel.'),
+  float: t('Ruhiges Schweben und Neigen mit leichten Spuren.', 'Calm drifting and tilting with light trails.'),
+  strobe: t('Blitze, Invertieren und Wackeln auf den Beat.', 'Flashes, inverting and shaking on the beat.'),
+  glitch: t('Bildstreifen und Farbversatz springen auf den Beat.', 'Slices and colour splits jump on the beat.'),
+  liquid: t('Wellige Verzerrung, Spuren und wandernde Farben.', 'A wavy warp, trails and wandering colours.'),
+  particles: t('Neue Motive zerstäuben in Partikel. Ohne Haken gibt es auch in den anderen Sets keine Partikel.',
+    'New subjects burst into particles. Unticked, the other sets have no particles either.'),
+}
+const AUTO_EXTRAS = {
+  copies: [t('Mehrfach', 'Multiples'), t('Ab und zu das Motiv mehrfach nebeneinander oder im Raster, auch beim Drop.',
+    'Now and then the subject several times side by side or in a grid, also on a drop.')],
+  collage: ['Collage', t('Ab und zu eine Collage der letzten Bilder, auch beim Drop.', 'Now and then a collage of the last pictures, also on a drop.')],
+  kaleido: [t('Kaleidoskop', 'Kaleidoscope'), t('Ab und zu ein Kaleidoskop.', 'Now and then a kaleidoscope.')],
+  outline: [t('Neon-Umriss', 'Neon outline'), t('Ab und zu leuchtet nur der Umriss in Neon.', 'Now and then only the outline glows in neon.')],
+}
+const autoOn = (k) => !(S.skip || []).includes(k)
 const AN = {}                       // the current values, gliding towards the chosen set
 let animTarget = {}, animSet = '', animBeats = 0, animNext = 24, animAt = 0
 
@@ -292,7 +408,7 @@ const SERVER_KEYS = ['order', 'style', 'speed', 'fps', 'cuts', 'change_beats', '
 // Whatever the user changes is kept (localStorage); "Reset to defaults" brings these back.
 const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 8, cuts: 'random', change_beats: 6,
   paused: false, fade: 260, bg: 0, key: true, size: 0.95, sens: 1.0, gravity: 0.8, micOn: true, mic: '', sysOn: true,
-  sysdev: '', hud: false, preset: 'auto', ascii: false,
+  sysdev: '', hud: false, preset: 'auto', ascii: false, skip: [],
   // the own mix (preset "custom")
   spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.15,
   glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0, outline: 0,
@@ -345,22 +461,29 @@ function showAnim (vals) {
 function chooseSet (key) {
   animSet = key
   animTarget = setValues(key)
+  $('auto-pick').hidden = S.preset !== 'auto'
   animAt = performance.now()
   showAnim(animTarget)
   const name = key === 'custom' ? t('Eigene Mischung', 'Own mix') : (PRESETS[key] ? PRESETS[key].name : key)
   $('preset-now').textContent = S.preset === 'auto' ? t('Gerade: ', 'Now: ') + name : ''
 }
 function nextAutoSet () {
-  const keys = Object.keys(PRESETS).filter((k) => k !== animSet && k !== 'ascii')
+  // only what is ticked; with a single set ticked, that one stays
+  const sets = AUTO_SETS.filter(autoOn)
+  const keys = sets.length > 1 ? sets.filter((k) => k !== animSet) : (sets.length ? sets : AUTO_SETS)
   chooseSet(keys[Math.floor(Math.random() * keys.length)])
+  if (!autoOn('particles')) animTarget.particles = 0
   animBeats = 0
   animNext = 16 + Math.floor(Math.random() * 17)
   // now and then the subject comes several times, in a row or a grid, as a collage of the last pictures or as a
   // kaleidoscope; shorter than a set
-  if (Math.random() < 0.35) {
-    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)], r = Math.random()
-    if (r < 0.4) animTarget.copies = pick([2, 3, 4, 6])
-    else if (r < 0.7) animTarget.copies = 15
+  const extras = [['copies', 0.4], ['collage', 0.3], ['kaleido', 0.3]].filter(([k]) => autoOn(k))
+  if (extras.length && Math.random() < 0.35) {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
+    let r = Math.random() * extras.reduce((sum, [, w]) => sum + w, 0), kind = extras[0][0]
+    for (const [k, w] of extras) { if (r < w) { kind = k; break } r -= w }
+    if (kind === 'copies') animTarget.copies = pick([2, 3, 4, 6])
+    else if (kind === 'collage') animTarget.copies = 15
     else animTarget.kaleido = pick([3, 4, 6])
     animNext = 8 + Math.floor(Math.random() * 9)
     showAnim(animTarget)
@@ -368,7 +491,7 @@ function nextAutoSet () {
       : animTarget.copies ? t('mehrfach', 'multiples') + ' ×' + animTarget.copies : t('Kaleidoskop', 'kaleidoscope'))
   }
   // now and then only the subject's outline glows in neon, for a short set
-  if (Math.random() < 0.2) {
+  if (autoOn('outline') && Math.random() < 0.2) {
     animTarget.outline = 0.85
     animNext = Math.min(animNext, 8 + Math.floor(Math.random() * 9))
     showAnim(animTarget)
@@ -420,6 +543,7 @@ const fmt = (id, v) => (+v).toFixed(['fps', 'change_beats', 'fade', 'kaleido', '
 const pauseText = () => { $('pause').textContent = S.paused ? t('Weiter', 'Resume') : t('Pause', 'Pause') }
 function syncControls () {
   for (const id of SLIDERS) { $(id).value = S[id]; $(id + '-v').textContent = fmt(id, S[id]) }
+  fpsWarn()
   for (const id of SELECTS) $(id).value = String(S[id])
   for (const [id, key] of [...CHECKS, ...INPUTS]) $(id).checked = !!S[key]
   $('subjects').value = S.subjects
@@ -428,6 +552,8 @@ function syncControls () {
     sel.value = [...sel.options].some((o) => o.value === S[key]) ? S[key] : ''
   }
   $('preset').value = S.preset
+  for (const box of $('picks').querySelectorAll('input')) box.checked = autoOn(box.dataset.k)
+  $('auto-pick').hidden = S.preset !== 'auto'
   pauseText()
   applyPreset()
 }
@@ -437,9 +563,34 @@ function bind () {
   const sel = $('preset')
   for (const [key, p] of Object.entries(PRESETS)) addOption(sel, key, p.name)
   addOption(sel, 'custom', t('Eigene Mischung (Effekte unten)', 'Own mix (effects below)'))
+  // the automatic switching: tick what it may use; at least one set stays in
+  const picks = $('picks')
+  for (const k of AUTO_SETS) addPick(picks, k, PRESETS[k].name, SET_TIPS[k])
+  const also = document.createElement('div')
+  also.className = 'hint'; also.style.flexBasis = '100%'; also.textContent = t('Dazu ab und zu:', 'Now and then also:')
+  picks.appendChild(also)
+  for (const [k, [name, tip]] of Object.entries(AUTO_EXTRAS)) addPick(picks, k, name, tip)
+  const shownNow = (k) => k === animSet || (k === 'collage' && animTarget.copies === 15) ||
+    (k === 'copies' && animTarget.copies > 1 && animTarget.copies < 15) || (k === 'kaleido' && animTarget.kaleido > 0) ||
+    (k === 'outline' && animTarget.outline > 0)
+  for (const box of picks.querySelectorAll('input')) {
+    box.addEventListener('change', () => {
+      const k = box.dataset.k, skip = new Set(S.skip || [])
+      if (box.checked) skip.delete(k)
+      else skip.add(k)
+      if (AUTO_SETS.every((x) => skip.has(x))) { box.checked = true; return }
+      S.skip = [...skip]; save()
+      // left out while it is on the screen: it goes at once
+      if (!box.checked && S.preset === 'auto') {
+        if (shownNow(k)) nextAutoSet()
+        else if (k === 'particles') animTarget.particles = 0
+      }
+    })
+  }
   for (const id of SLIDERS) {
     $(id).addEventListener('input', () => {
       S[id] = +$(id).value; $(id + '-v').textContent = fmt(id, S[id]); save()
+      if (id === 'fps') fpsWarn()
       if (SERVER_KEYS.includes(id)) postSettings()
     })
   }
@@ -545,6 +696,12 @@ function addOption (sel, value, text) {
   const o = document.createElement('option')
   o.value = value; o.textContent = text
   sel.appendChild(o)
+}
+function addPick (box, key, name, tip) {
+  const l = document.createElement('label'), c = document.createElement('input')
+  c.type = 'checkbox'; c.dataset.k = key
+  l.append(c, name); l.title = tip
+  box.appendChild(l)
 }
 async function listDevices () {
   const ms = $('mic'), ss = $('sysdev')
@@ -1132,11 +1289,14 @@ function beatTick (dt, beat, now) {
       partAt = now
       if (S.preset === 'auto') $('preset-now').textContent = t('Gerade: Drop! Partikel', 'Now: drop! particles')
     } else if (S.preset === 'auto') {
-      // for 8 beats the collage with all squares at once, or the subject several times
-      animTarget.copies = Math.random() < 0.6 ? 15 : [2, 3, 4, 6][Math.floor(Math.random() * 4)]
-      animTarget.kaleido = 0
-      animBeats = 0; animNext = 8
-      showAnim(animTarget)
+      // for 8 beats the collage with all squares at once, or the subject several times (only what is ticked)
+      const col = autoOn('collage'), mul = autoOn('copies')
+      if (col || mul) {
+        animTarget.copies = col && (!mul || Math.random() < 0.6) ? 15 : [2, 3, 4, 6][Math.floor(Math.random() * 4)]
+        animTarget.kaleido = 0
+        animBeats = 0; animNext = 8
+        showAnim(animTarget)
+      }
       $('preset-now').textContent = t('Gerade: Drop!', 'Now: drop!')
     }
   }
@@ -1306,6 +1466,8 @@ function hudUpdate (now) {
   }
   const micQuiet = started && S.micOn && now - micHeardAt > 5000
   const pics = stat.frames.length > 1 ? (stat.frames.length - 1) * 1000 / (stat.frames[stat.frames.length - 1] - stat.frames[0]) : 0
+  picsNow = pics
+  fpsWarn()
   const num = (x, d) => (DE ? x.toFixed(d).replace('.', ',') : x.toFixed(d))
   const lines = [
     `${renderFps.toFixed(0)} fps · ${num(pics, 1)} ${t('Bilder/s', 'pictures/s')} · ${stat.ms || '–'} ms ${t('je Bild', 'per picture')}`,
