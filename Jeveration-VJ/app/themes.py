@@ -5,6 +5,8 @@ the same few came back again and again."""
 
 import random
 
+from words import CREATURE_WORDS
+
 
 def article(phrase: str) -> str:
     """'axolotl' -> 'an axolotl', 'unicorn' -> 'a unicorn', 'hourglass' -> 'an hourglass', '8-bit fox' -> 'an 8-bit fox'"""
@@ -236,27 +238,66 @@ TEMPLATES = {
 }
 
 
-def subject_for(family: str | None, avoid=()) -> tuple[str, str]:
+def scramble(subject: str, creature: bool) -> str:
+    """the subject doing something or changed: 'a neon fox' -> 'a neon fox sleeping', 'a burning guitar' -> 'a broken
+    burning guitar' (the same words gave nearly the same picture, these change it)"""
+    if creature:
+        return f"{subject} {random.choice(ACTIONS)}"
+    first, _, rest = subject.partition(" ")
+    return article(random.choice(STATES).format(rest if first in ("a", "an") and rest else subject))
+
+
+def _is_creature(subject: str) -> bool:
+    return any(w in CREATURES or w in CREATURE_WORDS or w.rstrip("s") in CREATURE_WORDS for w in subject.split())
+
+
+def subject_for(family: str | None, avoid=(), seen=()) -> tuple[str, str]:
     """a subject for the music style and the thing it is about ('a neon fox', 'fox'): 30 % from the style's own list,
-    45 % a style template on any creature or thing, 25 % any creature or thing as it is. Without a style, the templates
-    of a style at random. The thing should not be among avoid (the last ones), so 'neon fox' and 'pixel fox' do not
-    come right after each other."""
+    45 % a style template on any creature or thing, 25 % any creature or thing as it is; 40 % of them also do
+    something or are changed (scramble). Without a style, the templates of a style at random. The thing should not be
+    among avoid (the last ones), so 'neon fox' and 'pixel fox' do not come right after each other, and the subject not
+    among seen (all shown so far): the same subject never comes twice."""
     own = THEMES[family][0] if family in THEMES else []
     templates = TEMPLATES[family if family in TEMPLATES else random.choice(list(TEMPLATES))]
-    for _ in range(16):
+    for _ in range(24):
         r = random.random()
         if own and r < 0.30:
             subject = key = random.choice(own)
+            creature = _is_creature(subject)
         elif r < 0.75:
             creature = random.random() < 0.55
             key = random.choice(CREATURES if creature else THINGS)
             subject = article(random.choice(templates[0 if creature else 1]).format(key))
         else:
             key = random.choice(EVERYTHING)
-            subject = article(key)
-        if key not in avoid:
+            subject, creature = article(key), key in CREATURES
+        if random.random() < 0.4:
+            subject = scramble(subject, creature)
+        if key not in avoid and subject not in seen:
             break
     return subject, key
+
+
+# Another way to show a thing that was recognized, so it looks different each time it comes: Jeveration draws nearly the
+# same picture for the same words, also from other random states (a glowing dog leapt the same way four times), while
+# these words changed the picture every time (tested on dog, eagle, guitar)
+ACTIONS = ["sleeping", "running", "sitting", "leaping", "curled up", "turning around", "dancing", "with its eyes closed"]
+STATES = ["broken {}", "melting {}", "{} wrapped in vines", "{} in a glass dome", "{} covered in flowers",
+          "{} frozen in ice", "{} shattering into shards", "{} floating in pieces"]
+
+
+def depict(thing: str, family: str | None, creature: bool) -> str | None:
+    """a recognized thing shown another way: a template of the music style ('a neon dog'), what it does ('a glowing dog
+    sleeping') or what happened to it ('a glowing guitar in a glass dome'); None: as it is ('a glowing dog')"""
+    r = random.random()
+    if r < 0.3:
+        return None
+    if r < 0.65:
+        templates = TEMPLATES.get(family or "") or random.choice(list(TEMPLATES.values()))
+        return article(random.choice(templates[0 if creature else 1]).format(thing))
+    if creature:
+        return f"a glowing {thing} {random.choice(ACTIONS)}"
+    return article(random.choice(STATES).format(f"glowing {thing}"))
 
 
 def similar_thing(key: str, avoid=()) -> str:

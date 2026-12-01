@@ -10,60 +10,52 @@ picture, the music drives the motion. Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.5.1.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.1/Jeveration-VJ-1.5.1.zip),
-   unpack it and double-click `Start-Jeveration-VJ.cmd`. Windows may warn because the file comes from the internet:
-   Run (or More info, Run anyway). To update, unpack it over the old folder: Python, the packages and the models stay.
+1. Download [**Jeveration-VJ-1.5.2.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.2/Jeveration-VJ-1.5.2.zip),
+   unpack it and double-click `Start-Jeveration-VJ.cmd` (if Windows warns: More info, Run anyway). To update, unpack
+   it over the old folder.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
-3. The page opens by itself. Missing models are offered for download (Jeveration 17.9 GB, Whisper, the voice
-   separation and CLAP 3.3 GB); if NVAI-open or Jeveration-Test is installed, their files are used.
-4. Click Start and allow the microphone. The settings slide in at the left edge; F or a double click toggles full screen.
+3. The page opens by itself and offers the models (Jeveration 17.9 GB, the listening models 3.3 GB); an installed
+   NVAI-open or Jeveration-Test lends its files.
+4. Start your music, choose the output it plays on under "System audio", click Start and allow the microphone. The
+   settings are at the left edge, F toggles full screen.
 
 ![The start page with the settings panel on the left](images/start-screen.jpg)
 
 ## What it does
 
-- **Two inputs at once:** the microphone (your words) and the sound of this PC (YouTube, a music player, its singing
-  too).
-- **The music's subjects:** your own subjects at random, or thousands per music style: its own list and its look on
-  about 500 creatures and things (a neon fox for electro, a fox wearing a gold chain for hip-hop, a pixel art fox for
-  game music), each with another colour, material and look. The same thing comes back only after 60 others. Now and
-  then a similar one follows and the picture morphs into it: another thing in the same look, or the same thing in
-  another look.
-- **Words on top:** sung and spoken words (English) become the subject ("love" is a heart). The singing is split off
-  the music first (Mel-Band RoFormer) and read by Whisper large-v3-turbo as soon as a sung line ends; a word counts
-  only where the voice really sings and Whisper is sure enough. The things of a line come onto the screen in random
-  order, each for at least 3 seconds, about 1.8 s after they were sung; a newer line replaces what an older one left
-  waiting, and between verses the song's theme stays. The most sung abstract words have several pictures each, one at
-  random every time ("feelings": butterflies, northern lights, fireflies, a lotus …). A word the lists do not know,
-  sung after "the", "my" or "a", comes carried by a thing at random ("destiny": a comet of destiny): on its own
-  Jeveration wrote half of such words as glowing letters. The status shows the word sung and the picture it became
-  ("tonight → starry night sky"). From the microphone the first thing you name, right after you said it, when it is
-  louder than the music around it. Sounds such as a barking dog only when switched on.
-- **VJ effects:** six animation sets (pulse, tunnel, float, strobe, glitch, liquid) that switch with the beat, the
-  subject cut out over a nebula, glow or aurora background. Now and then it comes several times, as a collage of the
-  last pictures (its squares come in on the beat) or as a kaleidoscope, or only its outline glows in neon. A drop
-  (the music comes back with force) brings a new subject, a zoom and either all squares of the collage at once or the
-  subject bursting into particles that come back together as the new one. In some sets the rows of the picture
-  show it a moment ago (slit-scan). Particles and slit-scan also have sets of their own in the list, and as a test
-  the picture can be set in the letters of the word just sung (ASCII).
+- **Listens** to the microphone (your words) and to the sound of this PC (the music and its singing) at once.
+- **Words become the picture:** sung and spoken words (English). Whisper large-v3-turbo reads the voice split off the
+  music at the end of each sung line and at least every 2 seconds; a thing sung is on the screen about 1.8 s later,
+  for at least 3 seconds. Common abstract words have several pictures ("feelings": butterflies, northern lights,
+  fireflies …), words the lists do not know come carried by a thing ("destiny": a comet of destiny). The status
+  shows the word and its picture.
+- **Between words, the music's subjects:** thousands per music style (a neon fox for electro, a fox wearing a gold
+  chain for hip-hop), or your own. Now and then a similar subject follows and the picture morphs into it.
+- **VJ animation on the beat:** six sets that switch by themselves, collage, kaleidoscope, neon outline; on a drop the
+  subject bursts into particles. As a test, the picture can be set in the letters of the word just sung (ASCII).
 - **Frees the graphics memory** after 5 minutes without an open page.
 
-![The subject bursting into particles on a drop, slit-scan rings and the subject set in the letters of the word just sung](images/new-effects.jpg)
+![The subject bursting into particles on a drop, and the subject set in the letters of the word just sung](images/new-effects.jpg)
+
+## Every picture is new
+
+Jeveration draws nearly the same picture for the same words, so the words change every time: each subject gets a
+colour, a material, a look and often something it does or something that happened to it ("a chipmunk leaping", "a
+broken burning guitar"), more than 25 million descriptions per music style. The same subject never comes twice in a
+session, and a word recognized again comes another way ("a neon dog", "a dog sleeping"). On top, every picture starts
+from its own random state, so practically no picture is ever drawn twice.
 
 ## Measured
 
-RTX 5060 Ti 16 GB, 64 GB DDR4-3600, Windows 11, PyTorch 2.7.1 + CUDA 12.8:
+RTX 5060 Ti 16 GB, Windows 11:
 
 | What | Measured |
 |---|---|
-| Pictures per second | 8 of the 8 set without singing (85 ms per picture), up to 11.4 at 12; shown at 60 fps |
-| Start until ready | 27 to 29 s |
+| Pictures per second | about 8 (85 ms per picture), up to 11.5 |
 | Graphics memory with the Windows desktop | 12.4 of 16 GB |
-| Singing: things that can be drawn, heard / shown (4 songs, 6 min) | 68 of 72 / 46, about 1.8 s after they were sung |
-| Splitting off and reading the singing next to Jeveration | about 0.5 s (Jeveration waits a moment for both) |
-| A word called into the microphone (music 12 dB below the voice) | 12 of 14, at once after the word |
-| Jeveration's adapters folded in when loading | 196 → 140 ms per picture, 1.8 GB less |
-| CUDA graphs instead of single kernel launches | 128 → 85 ms per picture, the same pictures bit for bit |
+| Start until ready | about 30 s |
+| Things sung that can be drawn, heard / shown (4 songs) | 68 of 72 / 46 |
+| A word called into the microphone (music 12 dB below the voice) | 12 of 14 |
 
 ## Hardware
 
@@ -80,10 +72,6 @@ ZFTurbo/Music-Source-Separation-Training and lucidrains/BS-RoFormer, licenses in
 
 ## Speed
 
-Most of a picture's time is Jeveration's backbone, and there the card mostly waited: Python handed it about 2300 small
-kernels one by one, which took as long as computing them. The VJ records them once as CUDA graphs and replays them,
-one per prompt length, and a second graph for the decoder and the cut-out. A picture now takes 85 instead of 128 ms on
-an RTX 5060 Ti, the pictures are the same bit for bit (checked on 32), and Qwen's word table stays in RAM (1.27 GB less
-graphics memory). The morph counts time instead of pictures and the crossfade fits the gap between pictures, so more
-pictures per second make the show smoother, not faster. How it was measured and what was left out on purpose:
-[PERFORMANCE.md](PERFORMANCE.md).
+Jeveration's backbone handed the card about 2300 small kernels one by one, and the card mostly waited. The VJ records
+them once as CUDA graphs and replays them: 85 instead of 128 ms per picture on an RTX 5060 Ti, the same pictures bit
+for bit, and 1.27 GB less graphics memory. How it was found and measured: [PERFORMANCE.md](PERFORMANCE.md).

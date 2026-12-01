@@ -66,11 +66,11 @@ import numpy as np  # noqa: E402
 
 from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, Ears  # noqa: E402
-from themes import THEMES, similar_thing, subject_for, swap_thing  # noqa: E402
-from words import CARRIERS, VARIANTS  # noqa: E402
+from themes import CREATURES, THEMES, depict, similar_thing, subject_for, swap_thing  # noqa: E402
+from words import CARRIERS, CREATURE_WORDS, VARIANTS  # noqa: E402
 from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -598,6 +598,8 @@ class Engine:
         self._subject_beats = 8     # how many beats the current subject stays (drawn at random)
         self._base = None           # the subject as listed, before colour and material were added
         self._recent = collections.deque(maxlen=60)   # the things of the last subjects: not again right away
+        self._seen = collections.deque(maxlen=2000)   # the music's subjects shown: none of them exactly again
+        self._seen_set = set()
         self._mode = None
         self._force_new = False     # a drop: a new subject right away
         self._var_key = None        # the subject the current variation belongs to
@@ -606,6 +608,8 @@ class Engine:
         self._revary = False        # a cut: the same subject in another variation
         self._morph = None          # the next subject is a similar one: ("thing", old, new) or ("look",)
         self._morphing = False      # this picture morphs into a similar subject: no cut, the same code seed
+        self._fresh = False         # a new recognition became the event (also of the same word as before)
+        self._recut = False         # ... of the same thing as shown: another version from new random states
         self._variants = {}         # per picture with alternatives (words.VARIANTS): the last ones drawn
         self._used = collections.deque(maxlen=200)   # the last variations: none of them again
         self._event = None          # the word or sound on screen: (when, rank, kind, subject, shown since)
@@ -685,22 +689,39 @@ class Engine:
             if key is None:
                 # the music's subjects: the style's own list, its templates on any creature or thing, or anything of
                 # the library (themes.py: thousands per style), the things of the last 60 not again
-                self._base, key = subject_for(ears.get("music"), set(self._recent))
+                self._base, key = subject_for(ears.get("music"), set(self._recent), self._seen_set)
             self._recent.append(key)
+            if mode == "music":
+                if len(self._seen) == self._seen.maxlen:
+                    self._seen_set.discard(self._seen[0])
+                self._seen.append(self._base)
+                self._seen_set.add(self._base)
             self._subject = self._base
             self._subject_since, self._beats_at_subject = now, beats
             n = s["change_beats"]
             self._subject_beats = random.randint(max(1, n // 2), max(2, n * 3 // 2))
         return self._subject
 
-    def _variant(self, thing: str, kind: str = "") -> str:
+    def _variant(self, thing: str, kind: str = "", family: str | None = None) -> str:
         """one of the pictures of a thing that has several (words.VARIANTS), not one of the last two again; the popup
         then shows the word sung and this picture ('feelings → northern lights'). A sung word the lists do not know
-        comes carried by a thing at random ('a comet of destiny'): as it was, Jeveration wrote half of them as letters."""
+        comes carried by a thing at random ('a comet of destiny'): as it was, Jeveration wrote half of them as letters.
+        Any other word or thing recognized comes in another way each time ('a neon dog', 'a glowing dog sleeping',
+        themes.depict): the same words gave nearly the same picture, also from new random states."""
         options = VARIANTS.get(thing)
         if not options:
             if kind == "lyric" and unknown_thing(thing):
                 return f"{random.choice(CARRIERS)} of {thing}"
+            if kind in ("lyric", "speech"):
+                head = thing.split()[-1]
+                creature = head in CREATURE_WORDS or head.rstrip("s") in CREATURE_WORDS or head in CREATURES
+                last = self._variants.get(("depict", thing))
+                for _ in range(4):        # not the same way twice in a row
+                    pick = depict(thing, family, creature) or thing
+                    if pick != last:
+                        break
+                self._variants[("depict", thing)] = pick
+                return pick
             return thing
         used = self._variants.setdefault(thing, collections.deque(maxlen=min(2, len(options) - 1)))
         pick = random.choice([o for o in options if o not in used] or options)
@@ -730,7 +751,8 @@ class Engine:
                     continue
                 if ev[1] < cur[1] and now - cur[0] < BLOCK_S:
                     continue
-            cur = (ev[0], ev[1], ev[2], self._variant(ev[3], ev[2]), ev[4], now)
+            cur = (ev[0], ev[1], ev[2], self._variant(ev[3], ev[2], ears.get("music")), ev[4], now)
+            self._fresh = True
         self._event = cur
         if cur is None or now - cur[0] >= HOLD_S.get(cur[2], 8.0):
             return None
@@ -749,7 +771,9 @@ class Engine:
         ev = None if s["order"] == "none" else self._pick_event(ears, time.time(), sounds=s["order"] == "all")
         if ev:
             kind, shown, said = ev[2], ev[3], ev[4]
-            base = ((f"a glowing {shown}" if " " not in shown else f"glowing {shown}")
+            # a word as it came ('a glowing dog'), or already shown another way with its article ('a neon dog')
+            base = ((shown if shown.startswith(("a ", "an ")) else
+                     f"a glowing {shown}" if " " not in shown else f"glowing {shown}")
                     if kind in ("speech", "lyric") else shown)
         else:
             kind = "mine" if s["subjects"] else "music"
@@ -757,8 +781,11 @@ class Engine:
         morph, self._morph = (self._morph if kind == "music" else None), None
         # Jeveration draws nearly the same picture for the same words (a new seed mostly turns it: the same skull came
         # again and again), so every time a subject comes, and on every cut, it gets another colour, material and look.
-        # The user's own subjects stay as written, only their look changes.
-        if (kind, base) != self._var_key or self._revary or morph:
+        # The user's own subjects stay as written, only their look changes. A word recognized again gets another
+        # version too, and new random states (_recut): before, it kept its prompt and the picture hardly changed.
+        fresh, self._fresh = self._fresh, False
+        self._recut = fresh and (kind, base) == self._var_key
+        if (kind, base) != self._var_key or self._revary or morph or fresh:
             last = self._var_key[0] if self._var_key else None
             self._var_key, self._revary = (kind, base), False
             subject = look = None
@@ -977,6 +1004,9 @@ class Engine:
                         self._revary = True
                     subject, text = self._prompt(s, f)
                     morphing, self._morphing = self._morphing, False
+                    if self._recut:
+                        # the same thing recognized again: from new random states, so it looks different, not the same
+                        self._recut, cut = False, True
                     if morphing and not drop:
                         # a similar subject morphs out of the last one: no jump to new states, the same code seed, and
                         # no random cut right after it, so the morph can be seen

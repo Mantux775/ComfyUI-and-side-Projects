@@ -143,7 +143,11 @@
   <textarea id="subjects" rows="6" spellcheck="false"></textarea>
   <label class="f"><span data-de="Neues Motiv etwa nach (Beats)" data-en="New subject after about (beats)"></span> <input type="range" id="change_beats" min="2" max="64" step="1"><span class="val" id="change_beats-v"></span></label>
 
-  <h3 data-de="Bilder" data-en="Pictures"></h3>
+  <!-- pause stays in sight; pictures and animation fold away like effects, background and status -->
+  <div class="row"><button id="pause"></button></div>
+
+  <details class="sec">
+    <summary data-de="Bilder" data-en="Pictures"></summary>
   <label class="f wide"><span>Look</span> <select id="style">
     <option value="auto" data-de="Automatisch: wechselnd, passend zum Musikstil" data-en="Auto: changing, to fit the music style"></option>
     <option value="space" data-de="Weltraum" data-en="Space"></option>
@@ -171,9 +175,10 @@
     <option value="every" data-de="Jeder Beat" data-en="Every beat"></option>
   </select></label>
   <label class="f"><span data-de="Überblenden (ms)" data-en="Crossfade (ms)"></span> <input type="range" id="fade" min="0" max="800" step="10"><span class="val" id="fade-v"></span></label>
-  <div class="row"><button id="pause"></button></div>
+  </details>
 
-  <h3>Animation</h3>
+  <details class="sec">
+    <summary>Animation</summary>
   <div class="row">
     <select id="preset">
       <option value="auto" data-de="Automatisch wechseln (alle 16 bis 32 Beats)" data-en="Auto switch (every 16 to 32 beats)"></option>
@@ -181,6 +186,7 @@
     <button id="dice" data-de="🎲 Zufall" data-en="🎲 Random"></button>
   </div>
   <div class="hint" id="preset-now"></div>
+  </details>
 
   <details class="sec" id="fx">
     <summary data-de="Effekte" data-en="Effects"></summary>
@@ -203,7 +209,6 @@
     <label class="f"><span data-de="Tunnel (mit Spuren)" data-en="Tunnel (with trails)"></span> <input type="range" id="tunnel" min="0" max="1" step="0.01"><span class="val" id="tunnel-v"></span></label>
     <label class="f"><span data-de="Neon-Umriss" data-en="Neon outline"></span> <input type="range" id="outline" min="0" max="1" step="0.01"><span class="val" id="outline-v"></span></label>
     <label class="f"><span data-de="Partikel beim Drop" data-en="Particles on a drop"></span> <input type="range" id="particles" min="0" max="1" step="0.01"><span class="val" id="particles-v"></span></label>
-    <label class="f"><span data-de="Slit-Scan (Zeitversatz)" data-en="Slit-scan (time shift)"></span> <input type="range" id="slit" min="0" max="1" step="0.01"><span class="val" id="slit-v"></span></label>
     <label class="f wide"><span data-de="Kaleidoskop" data-en="Kaleidoscope"></span> <select id="kaleido">
       <option value="0" data-de="Aus" data-en="Off"></option><option value="3">3</option><option value="4">4</option>
       <option value="6">6</option><option value="8">8</option>
@@ -257,24 +262,22 @@ const $ = (id) => document.getElementById(id)
 // ------------------------------------------------------------------ animation sets (common VJ looks)
 // the values the renderer uses for the subject's motion and effects; kaleido and mirror are whole numbers
 const ANIM = ['spin', 'sway', 'drift', 'warp', 'pulse', 'zoom', 'shake', 'flash', 'invert', 'split', 'glitch', 'pixel', 'hue',
-  'trails', 'tunnel', 'kaleido', 'mirror', 'copies', 'outline', 'particles', 'slit']
+  'trails', 'tunnel', 'kaleido', 'mirror', 'copies', 'outline', 'particles']
 const WHOLE = ['kaleido', 'mirror', 'copies']   // chosen from a list, they switch, not glide
 // only the strongest sets, in which the object stays the star; kaleidoscope
 // and mirror turn objects into patterns, they are only in the effects, by hand
-// particles is a chance (a drop bursts the subject into particles), slit how far back in time the rows reach
+// particles is a chance: a drop bursts the subject into particles
 const PRESETS = {
   pulse: { name: t('Pulsieren', 'Pulse'), pulse: 1.0, zoom: 0.9, flash: 0.3, warp: 0.25, drift: 0.2, particles: 0.5 },
-  tunnel: { name: 'Tunnel', trails: 0.88, tunnel: 0.75, spin: 0.3, zoom: 0.5, warp: 0.2, pulse: 0.3, particles: 0.4, slit: 0.25 },
-  float: { name: t('Schweben', 'Float'), drift: 0.8, sway: 0.35, warp: 0.35, zoom: 0.25, trails: 0.3, hue: 0.1, particles: 0.5,
-    slit: 0.5 },
+  tunnel: { name: 'Tunnel', trails: 0.88, tunnel: 0.75, spin: 0.3, zoom: 0.5, warp: 0.2, pulse: 0.3, particles: 0.4 },
+  float: { name: t('Schweben', 'Float'), drift: 0.8, sway: 0.35, warp: 0.35, zoom: 0.25, trails: 0.3, hue: 0.1, particles: 0.5 },
   strobe: { name: t('Stroboskop', 'Strobe'), flash: 0.65, invert: 0.25, zoom: 0.8, shake: 0.4, split: 0.2, particles: 0.6 },
   glitch: { name: 'Glitch', glitch: 0.6, split: 0.6, shake: 0.5, zoom: 0.5, flash: 0.2, pulse: 0.3, particles: 0.4 },
   liquid: { name: t('Flüssig', 'Liquid'), warp: 0.8, trails: 0.55, hue: 0.3, sway: 0.4, drift: 0.35, pulse: 0.3,
-    particles: 0.5, slit: 0.45 },
+    particles: 0.5 },
   // the new effects as sets of their own: particles also on new subjects and cuts; ASCII is a test and not in the
   // automatic switching
   particles: { name: t('Partikel', 'Particles'), particles: 1.0, trails: 0.45, zoom: 0.6, pulse: 0.4, drift: 0.3, flash: 0.2 },
-  slit: { name: 'Slit-Scan', slit: 0.8, spin: 0.5, sway: 0.5, drift: 0.6, zoom: 0.8, warp: 0.3, pulse: 0.3 },
   ascii: { name: t('ASCII aus dem gesungenen Wort (Test)', 'ASCII from the sung word (test)'), drift: 0.4, sway: 0.3,
     zoom: 0.5, pulse: 0.3, warp: 0.2 },
 }
@@ -293,7 +296,7 @@ const DEF = { order: 'speech', subjects: '', style: 'auto', speed: 0.2, fps: 8, 
   // the own mix (preset "custom")
   spin: 0.25, sway: 0.2, drift: 0.3, warp: 0.45, pulse: 0.3, zoom: 0.5, shake: 0, flash: 0.25, invert: 0, split: 0.15,
   glitch: 0, pixel: 0, hue: 0, trails: 0, tunnel: 0, kaleido: 0, mirror: 0, copies: 0, outline: 0,
-  particles: 0.5, slit: 0 }
+  particles: 0.5 }
 const STORE = 'jvj-settings-3'   // a new name whenever the defaults change
 let S = { ...DEF }
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')) } catch (e) { /* defaults */ }
@@ -400,7 +403,7 @@ function randomize () {
     split: some(0.35, 0.1, 0.8), glitch: some(0.2, 0.3, 0.8), pixel: some(0.1, 0.2, 0.6), hue: some(0.5, 0.1, 0.5),
     trails: some(0.5, 0.3, 0.9), tunnel: some(0.35, 0.2, 0.9), kaleido: 0, mirror: 0,
     copies: Math.random() < 0.25 ? pick([2, 3, 4, 6, 15]) : 0, outline: some(0.15, 0.6, 1),
-    particles: some(0.6, 0.3, 1), slit: some(0.3, 0.2, 0.7) })
+    particles: some(0.6, 0.3, 1) })
   S.preset = 'custom'
   $('preset').value = 'custom'
   save()
@@ -881,33 +884,20 @@ void main() {
   col *= 1.0 - 0.32 * dot(p, p);
   o = vec4(col, 1.0);
 }`
-// the last pass, onto the screen: slit-scan (the rows show the picture of a moment ago, from a stack of the last 32
-// frames) and ASCII from the sung word (test: the picture set in the word's letters, drawn from a real font, so no
-// letter salad as when Jeveration was asked to write)
+// the last pass, onto the screen: ASCII from the sung word (test: the picture set in the word's letters, drawn from a
+// real font, so no letter salad as when Jeveration was asked to write)
 const FS_FINAL = `#version 300 es
 precision highp float;
-precision highp sampler2DArray;
 in vec2 v; out vec4 o;
 uniform sampler2D uT, uGlyph;
-uniform sampler2DArray uH;
 uniform vec2 uRes;
-uniform float uSlit, uHead, uK, uFill, uMode, uTime, uAscii, uCell, uLen;
-// k frames back: 0 is this frame, 1 the newest of the stack (one frame per 50 ms, so 32 reach 1.6 s back)
-vec3 back(vec2 uv, float k, vec3 c) { return k < 0.5 ? c : texture(uH, vec3(uv, mod(uHead - k + 1.0 + uK, uK))).rgb; }
-vec3 slit(vec2 uv) {
-  vec3 c = texture(uT, uv).rgb;
-  if (uSlit <= 0.001) return c;
-  float f = uMode < 0.5 ? uv.y : (uMode < 1.5 ? uv.x : clamp(length(uv - 0.5) * 1.6, 0.0, 1.0));
-  f = clamp(f + 0.06 * sin(f * 12.0 + uTime * 1.3), 0.0, 1.0);
-  float d = min(f * uSlit * (uK - 1.0), max(uFill - 1.0, 0.0)), l0 = floor(d);
-  return mix(c, mix(back(uv, l0, c), back(uv, l0 + 1.0, c), d - l0), smoothstep(0.0, 0.1, uSlit));
-}
+uniform float uAscii, uCell, uLen;
 void main() {
-  vec3 c = slit(v);
+  vec3 c = texture(uT, v).rgb;
   if (uAscii > 0.0) {
     // one letter per cell in reading order, in the colour of the picture there and as bright as it is
     vec2 px = gl_FragCoord.xy, cell = floor(px / uCell);
-    vec3 cc = slit((cell + 0.5) * uCell / uRes);
+    vec3 cc = texture(uT, (cell + 0.5) * uCell / uRes).rgb;
     float lum = dot(cc, vec3(0.299, 0.587, 0.114));
     float idx = mod(cell.x + floor((uRes.y - px.y) / uCell) * floor(uRes.x / uCell), uLen);
     vec2 g = fract(px / uCell); g.y = 1.0 - g.y;
@@ -973,7 +963,7 @@ for (const name of ['uA', 'uB', 'uPrev', 'uRes', 'uOffset', 'uTime', 'uMix', 'uB
   'uAll', 'uDissolve'])
   U[name] = gl.getUniformLocation(scene, name)
 const UF = {}, UP = {}
-for (const name of ['uT', 'uGlyph', 'uH', 'uRes', 'uSlit', 'uHead', 'uK', 'uFill', 'uMode', 'uTime', 'uAscii', 'uCell', 'uLen'])
+for (const name of ['uT', 'uGlyph', 'uRes', 'uAscii', 'uCell', 'uLen'])
   UF[name] = gl.getUniformLocation(final, name)
 for (const name of ['uB', 'uRes', 'uOffset', 'uAngle', 'uZoom', 'uScale', 'uT', 'uTime', 'uBass', 'uKey', 'uSize'])
   UP[name] = gl.getUniformLocation(parts, name)
@@ -991,37 +981,6 @@ gl.enableVertexAttribArray(0)
 gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 gl.bindVertexArray(null)
 gl.bindBuffer(gl.ARRAY_BUFFER, quad)
-// slit-scan: the last HK frames at half size in a texture stack (filled only while slit-scan is on)
-const HK = 32
-let hist = null, histFb = null, histW = 0, histH = 0, histHead = 0, histFill = 0, histMode = 0, histAt = 0
-function arrayTexture (w, h, depth) {
-  const tx = gl.createTexture()
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx)
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-  return tx
-}
-const noHist = arrayTexture(1, 1, 1)
-function histPush (src) {
-  if (!hist) {
-    histW = Math.max(2, Math.round(Math.min(canvas.width / 2, 960)))
-    histH = Math.max(2, Math.round(histW * canvas.height / canvas.width))
-    hist = arrayTexture(histW, histH, HK)
-    histFb = histFb || gl.createFramebuffer()
-    histFill = 0
-  }
-  histHead = (histHead + 1) % HK
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src)
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, histFb)
-  gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, hist, 0, histHead)
-  gl.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, histW, histH, gl.COLOR_BUFFER_BIT, gl.LINEAR)
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
-  histFill = Math.min(HK, histFill + 1)
-}
 // ASCII: the letters of the sung word (else the subject) in a row of 64-px cells, from a real font
 let glyphTex = null, glyphText = ''
 function glyphs () {
@@ -1073,7 +1032,6 @@ function resize () {
   if (canvas.width === w && canvas.height === h && targets.length) return
   canvas.width = w; canvas.height = h
   for (const tg of targets) { gl.deleteFramebuffer(tg.fb); gl.deleteTexture(tg.tex) }
-  if (hist) { gl.deleteTexture(hist); hist = null }      // the slit-scan stack again in the new size
   targets = [0, 1].map(() => {
     const tex = texture(w, h), fb = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
@@ -1270,12 +1228,6 @@ function frame (now) {
     gl.bindVertexArray(null)
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  // slit-scan: this frame onto the stack while it is on; switched on again, it fills anew in another direction
-  const slitOn = AN.slit > 0.005 || (animTarget.slit || 0) > 0
-  if (slitOn) {
-    if (!histFill) histMode = Math.floor(Math.random() * 3)
-    if (!histFill || now - histAt >= 50) { histPush(tg.fb); histAt = now }   // one frame per 50 ms: 1.6 s deep
-  } else histFill = 0
   // ASCII: the switch in the effects, or its set in the list
   const asciiOn = S.ascii || animSet === 'ascii'
   if (asciiOn) glyphs()
@@ -1283,11 +1235,8 @@ function frame (now) {
   gl.useProgram(final)
   gl.viewport(0, 0, canvas.width, canvas.height)
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.tex); gl.uniform1i(UF.uT, 0)
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hist || noHist); gl.uniform1i(UF.uH, 1)
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, glyphTex || imgA); gl.uniform1i(UF.uGlyph, 2)
   gl.uniform2f(UF.uRes, canvas.width, canvas.height)
-  gl.uniform1f(UF.uSlit, slitOn && hist ? AN.slit : 0); gl.uniform1f(UF.uHead, histHead); gl.uniform1f(UF.uK, HK)
-  gl.uniform1f(UF.uFill, histFill); gl.uniform1f(UF.uMode, histMode); gl.uniform1f(UF.uTime, ts)
   gl.uniform1f(UF.uAscii, glyphTex && asciiMix > 0.01 ? asciiMix : 0)
   gl.uniform1f(UF.uCell, Math.max(10, Math.round(canvas.height / 58))); gl.uniform1f(UF.uLen, glyphText.length || 1)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)

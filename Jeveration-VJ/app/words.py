@@ -32,7 +32,8 @@ mechanical robotic invisible transparent glass stone iron steel plastic paper ve
 futuristic tropical arctic underwater haunted enchanted mystic mysterious royal tiny colorful colourful pastel""".split())
 
 # What can be drawn: concrete things a picture can show. Singular forms; plurals are found by the code.
-DRAWABLE = set("""
+# First the animals, creatures and figures: they can also sleep, run or leap (themes.ACTIONS)
+CREATURE_WORDS = set("""
 ant fly antelope ape armadillo baboon badger bat bear beaver bee beetle bison boar buffalo bull bulldog bunny butterfly
 camel canary cat caterpillar cheetah chick chicken chimpanzee chipmunk cobra cockatoo cow coyote crab crane cricket
 crocodile crow deer dinosaur dodo dog dolphin donkey dove dragonfly duck eagle eel elephant elk falcon ferret finch
@@ -49,6 +50,8 @@ dragon unicorn phoenix griffin pegasus mermaid kraken hydra centaur minotaur sph
 fairy elf dwarf giant cyclops werewolf vampire zombie ghost ghoul demon devil angel witch wizard sorcerer warlock
 knight king queen prince princess emperor empress pharaoh samurai ninja pirate viking cowboy astronaut robot android
 cyborg alien monster clown jester mummy skeleton skull reaper superhero hero villain spirit genie golem gargoyle
+""".split())
+DRAWABLE = CREATURE_WORDS | set("""
 acorn avalanche bamboo beach berry blossom boulder branch bush cactus canyon cave cliff cloud clover comet coral
 crater crystal daisy desert dew dune earth eclipse fern field flame flower fog forest fountain galaxy geyser glacier
 grass hail hill iceberg island ivy jungle lagoon lake lava leaf lightning lily lotus maple marsh meadow meteor mist
