@@ -1,14 +1,14 @@
 <#
   Builds Jeveration-Test-Setup-<Version>.exe in setup\build.
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File setup\build-setup.ps1 [-Version 1.0.0] [-ComfyZip <zip of v0.46.0>]
+    powershell -NoProfile -ExecutionPolicy Bypass -File setup\build-setup.ps1 [-Version 1.1.0] [-ComfyZip <zip of v0.46.0>]
 
   Needs Inno Setup 6 (winget install JRSoftware.InnoSetup --scope user) and uv on PATH. Fetches the Jeveration code at
   its pinned commit and ComfyUI v0.46.0 from GitHub (kept in setup\build for the next build), puts them with the app,
   uv and the licenses into setup\build\stage and compiles jeveration-test.iss. Only ASCII in this file.
 #>
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.1.0",
     [string]$ComfyZip = ""
 )
 $ErrorActionPreference = "Stop"

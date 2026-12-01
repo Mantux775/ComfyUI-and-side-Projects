@@ -1,6 +1,6 @@
 # Jeveration-Test
 
-Ten image drafts in about two seconds, and the one you like finished at 1024 × 1024. A small Windows app to try
+Ten image drafts in about one and a half seconds, and the one you like finished at 1024 × 1024. A small Windows app to try
 [Jeveration](https://github.com/Carol-lyh/Jeveration), an image model that writes the whole picture in one forward pass
 of a language model. The final image comes from Qwen-Image-2512 with the Wuli Turbo LoRA. Everything runs on your own
 NVIDIA card, and nothing else has to be installed.
@@ -9,7 +9,7 @@ NVIDIA card, and nothing else has to be installed.
 
 | System | Setup |
 |---|---|
-| Windows 10/11, NVIDIA RTX 30, 40 or 50 with 16 GB | [**Jeveration-Test-Setup-1.0.0.exe**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-test-v1.0.0/Jeveration-Test-Setup-1.0.0.exe) (25 MB) |
+| Windows 10/11, NVIDIA RTX 30, 40 or 50 with 16 GB | [**Jeveration-Test-Setup-1.1.0.exe**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-test-v1.1.0/Jeveration-Test-Setup-1.1.0.exe) (25 MB) |
 
 Run it, then start Jeveration-Test and download the models under "Models & settings". The setup is not signed, so
 Windows SmartScreen may warn: "More info", then "Run anyway". [Hardware](#hardware) · [How to use it](#how-to-use-it) ·
@@ -47,14 +47,15 @@ image-to-image at 1024 × 1024 in 4 steps, keeps its layout and fixes what Jever
 | System | Windows 10 or 11, 64-bit | Windows 11 |
 
 - **It does not have to be an RTX 50.** Jeveration runs from the RTX 30 series (Ampere) on, because it computes in
-  bfloat16 and its kernels need CUDA and Triton. It takes 13.9 GB of VRAM, at most 14.2 GB, so the card needs 16 GB:
+  bfloat16 and its kernels need CUDA and Triton. It takes 9.4 GB of VRAM, at most about 11 GB, and the final image
+  needs the whole card, so it needs 16 GB:
   RTX 3090 and 3090 Ti, RTX 4060 Ti 16 GB, 4070 Ti Super, 4080, 4090, RTX 5060 Ti 16 GB, 5070 Ti, 5080, 5090, and
   laptops with 16 GB such as the RTX 4090 or 5080 Laptop GPU.
 - **The RTX 50 series is faster for the final image.** Its Qwen-Image-2512 version is NVFP4, which those cards compute
   in hardware. RTX 30 and 40 cards get the INT8 version; with 16 GB, ComfyUI keeps part of its 20.6 GB in RAM. The app
   picks the right one, and the Models tab marks it as recommended.
-- **Does not work:** cards with 12 GB or less (RTX 3060, 4070, 5070), RTX 20 and older (no bfloat16 in hardware, and no
-  GeForce with 16 GB), AMD, Intel and Apple graphics.
+- **Not supported:** cards with 12 GB or less (RTX 3060, 4070, 5070: untested, Jeveration alone takes up to about
+  11 GB), RTX 20 and older (no bfloat16 in hardware, and no GeForce with 16 GB), AMD, Intel and Apple graphics.
 - I tested only on the RTX 5060 Ti. The other cards should work by the numbers above, but I could not try them.
 
 ## How to use it
@@ -64,7 +65,7 @@ image-to-image at 1024 × 1024 in 4 steps, keeps its layout and fixes what Jever
 2. **Download the models.** The app opens in your browser as a local page (`http://127.0.0.1:8134`). On the first start
    it shows "First download the models" and opens **Models & settings**. Download Jeveration (17.9 GB) for the drafts and
    the recommended Qwen-Image-2512 version (25.7 GB NVFP4 or 31.4 GB INT8) for the final images. You can cancel and
-   resume a download; finished files are kept. When Jeveration is there, it loads by itself (17 to 35 s).
+   resume a download; finished files are kept. When Jeveration is there, it loads by itself (20 to 35 s).
 
    ![First start: the hint to download the models first, and the three model packages with their sizes and Download buttons](images/app-first-start.jpg)
 3. **Make drafts.** Write the prompt in English, in whole sentences: medium and style, subject, light, background. "10
@@ -92,20 +93,20 @@ works offline: no telemetry, ComfyUI runs with `--offline`.
 
 ## Test results
 
-Measured on the PC in the table above, with the installed app.
+Measured on the PC in the table above: the drafts with 1.1.0, the final images with the installed app 1.0.0 (the Qwen
+part has not changed since).
 
 | Step | Time |
 |---|---|
-| Start: load Jeveration and warm up (Triton compiles its kernels) | 17 to 35 s |
-| 10 drafts | 2.3 to 2.8 s, **193 to 235 ms per image** |
+| Start: load Jeveration and warm up (Triton compiles its kernels) | 20 to 35 s |
+| 10 drafts | 1.1 to 1.9 s, **84 to 90 ms per image** (a new prompt length: the first draft 0.4 to 0.6 s) |
 | Final image, 1024², right after drafts (Qwen comes back onto the GPU) | about 25 s, 20 s of it Qwen |
 | Final image with 2 variants | 27 to 29 s |
 | First final image after the start (ComfyUI starts, Qwen loads from the disk) | 45 to 60 s |
-| 10 drafts after a final image (Jeveration back from RAM) | 5.2 to 5.7 s |
+| 10 drafts after "Free the GPU" (Jeveration back from RAM) | 3.8 s: 1.8 s back, 2.0 s for the drafts |
 
-The time per draft changes from start to start (193 to 235 ms): one Triton kernel of Jeveration measures its own
-settings when the app starts. Only one model fits into 16 GB at a time, so for a final image Jeveration moves to RAM
-(4 to 5 s) and comes back afterwards (2.5 s).
+Only one model fits into 16 GB at a time, so for a final image Jeveration moves to RAM (3 s) and comes back afterwards
+(2 s). Why the drafts got faster: [Speed](#speed).
 
 ![Three drafts and their final images: twice a crate whose letter salad became "SUPPLIES", once an autumn village whose houses became wooden and got smoke from their chimneys](images/draft-to-final.jpg)
 
@@ -127,11 +128,12 @@ How Jeveration's drafts compare with diffusion models, four prompts and nothing 
 
 <details><summary>Memory and software</summary>
 
-- VRAM: Jeveration takes 13.9 GB, at most 14.2 GB; with both of its decoders (15.1 GB) Windows moved part of it into
-  shared memory and an image took 3.6 s instead of 0.2 s, so the app loads only the text-to-image decoder and keeps the
-  vision tower in RAM. While Qwen draws, 15.1 of 16.3 GB are in use.
-- RAM: the app takes up to 15.9 GB while Jeveration waits in RAM (8.3 GB while it is on the GPU), ComfyUI about 6 GB
-  while drawing. Over three round trips GPU → RAM → GPU the app stayed at the same size.
+- VRAM: Jeveration takes 9.4 GB, PyTorch reserves at most 10.5 GB (1.0.0: 13.9 GB, at most 14.2 GB); with both of its
+  decoders (15.1 GB in 1.0.0) Windows moved part of it into shared memory and an image took 3.6 s instead of 0.2 s, so
+  the app loads only the text-to-image decoder and keeps the vision tower in RAM. While Qwen draws, 15.1 of 16.3 GB
+  are in use.
+- RAM: the app takes up to 17.2 GB while Jeveration waits in RAM (10.4 GB while it is on the GPU, Qwen's word table
+  included), ComfyUI about 6 GB while drawing. Over four round trips GPU → RAM → GPU the app stayed at the same size.
 - Software: Python 3.12.13; Jeveration with PyTorch 2.7.1 (CUDA 12.8), triton-windows 3.3.1, flash-linear-attention
   0.5.2 and Transformers 5.12.1 (code at commit `cf74be3`); the final images with ComfyUI 0.46.0, PyTorch 2.14.1 (CUDA
   13.0) and comfy-kitchen 0.2.41. Qwen-Image-2512 NVFP4 with the Wuli Turbo LoRA V3.0: 4 steps, CFG 1, euler/simple,
@@ -140,6 +142,24 @@ How Jeveration's drafts compare with diffusion models, four prompts and nothing 
   Windows 11.
 
 </details>
+
+## Speed
+
+Since 1.1.0 the app loads Jeveration as [NVAI-open](https://github.com/Mantux775/NVAI-open) and
+[Jeveration-VJ](../Jeveration-VJ/) do and draws its drafts as recorded CUDA graphs:
+
+- **9.4 instead of 13.7 GB on the card:** Jeveration's LoRA adapters (rank 256 on every layer of the backbone, kept in
+  fp32 and computed again for every image) are folded into the backbone once; the image head, the decoder and the CLIP
+  text tower are kept in bfloat16, as they compute under autocast anyway; Qwen's word table stays in RAM. With 13.7 GB
+  next to a Windows desktop using 1.3 GB, Windows had moved 0.4 GB of 1.0.0's Jeveration into shared memory, and a
+  draft took 375 to 415 ms instead of about 200.
+- **85 instead of 143 ms per draft:** Python handed the backbone's 2300 small kernels to the GPU one by one, and the
+  card mostly waited. The app records them once per prompt length as CUDA graphs and replays them; the random draws
+  stay outside, in the same order, so a seed gives the same draft bit for bit as without the graphs (16 of 16).
+- **The same drafts in look, not in pixels:** the LoRA is rounded once to bfloat16. With the same seeds 97 % of the
+  image codes stayed the same, and layout, subject and light with them:
+
+![The same eight seeds with 1.0.0 (top) and 1.1.0 (bottom): four stone cottages and four harbors, nearly the same in every detail](images/old-new.jpg)
 
 ## Build the setup yourself
 

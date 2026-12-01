@@ -10,10 +10,16 @@ before the next drafts ComfyUI frees the GPU and Jeveration moves back. Measured
 decoders of Jeveration loaded (15.1 GB) Windows moved part of it to shared memory and an image took 3.6 s instead of
 0.2 s, so this app loads only the text-to-image decoder.
 
+Since 1.1.0 Jeveration is loaded as in NVAI-open and Jeveration-VJ (load_pipeline: the LoRA folded in, bfloat16, the
+word table in RAM; 9.4 instead of 13.7 GB) and draws its drafts as recorded CUDA graphs (DraftGraphs: 85 instead of
+143 ms per draft, the same pixels). With 13.7 GB next to a desktop using 1.3 GB, Windows had moved 0.4 GB of the
+old way into shared memory, and a draft took 375 to 415 ms.
+
 Start: Jeveration-Test.cmd in the install folder, or
     <install>\venv\Scripts\python.exe -I -X utf8 <install>\app\jeveration_test.py [--port 8134] [--output DIR] [--no-browser]
 """
 import base64
+import collections
 import gc
 import json
 import os
@@ -26,6 +32,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,7 +41,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APP, VERSION = "Jeveration-Test", "1.0.0"
+APP, VERSION = "Jeveration-Test", "1.1.0"
 HERE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("JEVTEST_ROOT") or HERE.parent)
 MODELS = ROOT / "models"
@@ -55,8 +62,8 @@ COMFY_DIR = ROOT / "comfyui"
 COMFY_PY = ROOT / "comfy-venv" / "Scripts" / "python.exe"
 COMFY_DATA = ROOT / "comfy-data"
 SETTINGS_FILE = ROOT / "settings.json"
-NEED_LOAD_GIB = 14.1  # loading: language model, vision tower and decoder take 13.9 GB, at most 14.2 GB (measured)
-NEED_GIB = 13.8       # moving back from RAM: without the vision tower (stays in RAM) 13.3 GB plus working memory
+NEED_LOAD_GIB = 11.2  # loading (load_pipeline): 9.4 GB after loading, PyTorch reserves at most 10.5 GB (measured)
+NEED_GIB = 11.0       # moving back from RAM: the same 9.4 GB plus the graphs and working memory
 LOW_GIB = 0.25        # less free: warn, the driver soon starts to move memory to the slow shared memory
 KEEP_QWEN_RAM_GIB = 48  # "auto": with less system RAM ComfyUI stops after each final image instead of keeping Qwen
 WARM_PROMPT = "A stone cottage with a thatched roof and a flower garden in the countryside."
@@ -216,6 +223,7 @@ def out_root():
 class State:
     def __init__(self):
         self.pipe = None
+        self.graphs = None             # DraftGraphs: the drafts as recorded CUDA graphs
         self.where = "not loaded"      # loading | on the GPU | in system RAM | not loaded
         self.note = ""                 # last message about the GPU or the models
         self.gpu = threading.Lock()    # everything that takes the GPU, one at a time
@@ -359,7 +367,7 @@ def dl_speed():
 
 def unload_jev():
     """in the GPU thread: drop Jeveration from memory (before its files are deleted)"""
-    S.pipe = None
+    S.graphs = S.pipe = None
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -692,6 +700,252 @@ def weight(name):
     return str(dm.cache_path(MODELS, *dm.JEV, name))
 
 
+GRAPHS = os.environ.get("JEVTEST_GRAPHS", "1") != "0"  # 0: every draft the plain way, without CUDA graphs
+
+
+def merge_lora(model):
+    """Jeveration's LoRA adapters (rank 256 on every linear layer of the backbone, kept in fp32: 1.82 GB on the card,
+    and two extra fp32 matrix products per layer for every image) folded into the backbone's bf16 weights once:
+    W' = W + scale * B A. The same network, rounded once to bf16 (as in NVAI-open 1.2.1 and Jeveration-VJ)."""
+    from jeveration.backbone import LoRALinear
+    n = 0
+    with torch.no_grad():
+        for parent in list(model.lm.modules()):
+            for name, child in list(parent.named_children()):
+                if isinstance(child, LoRALinear):
+                    w = child.base.weight
+                    delta = (child.lora_B.float() @ child.lora_A.float()) * child.scale
+                    w.copy_((w.float() + delta.to(w.device)).to(w.dtype))
+                    setattr(parent, name, child.base)
+                    n += 1
+    torch.cuda.empty_cache()
+    return n
+
+
+class CpuEmbedding(torch.nn.Module):
+    """Qwen's word table (1.27 GB) stays in system RAM; a prompt's words are looked up there (once per prompt with the
+    graphs) and go to the card as embeddings"""
+
+    def __init__(self, weight):
+        super().__init__()
+        self.table = weight.detach().to("cpu")
+
+    @property
+    def weight(self):
+        return self.table
+
+    def forward(self, ids):
+        return torch.nn.functional.embedding(ids.to("cpu"), self.table).to(ids.device)
+
+
+def load_pipeline():
+    """Jeveration loaded as in NVAI-open and Jeveration-VJ: the LoRA folded into the backbone, the image head, the
+    decoder and the CLIP text tower in bfloat16 (head and decoder compute under autocast(bfloat16) anyway, the norms stay
+    in fp32), Qwen's word table and the vision tower (only image-to-image needs it) in system RAM. Not the same pixels
+    as the project's pipeline, but equivalent (the LoRA is rounded once to bf16): faster and 3.7 GB less on the card."""
+    import warnings
+
+    from jeveration import pipeline as jp
+    norms = (torch.nn.LayerNorm, torch.nn.GroupNorm, torch.nn.BatchNorm2d)
+    dev = torch.device("cuda")
+    torch.backends.cuda.matmul.allow_tf32 = True  # TF32 on, as when the checkpoint was evaluated
+    torch.backends.cudnn.allow_tf32 = True
+    lm, visual = jp.load_backbone(None, torch.bfloat16)
+    lm.embed_tokens = CpuEmbedding(lm.embed_tokens.weight)
+    model = jp.Jeveration(lm, visual).eval()
+    for m in model.head.modules():
+        if isinstance(m, torch.nn.Linear) and m.weight.dtype == torch.float32:
+            m.to(torch.bfloat16)
+    vis, model.visual = model.visual, None
+    try:
+        model.to(dev)
+    finally:
+        model.visual = vis
+    left = jp.fix_kernel_configs()  # one kernel configuration, so that a seed gives the same draft in every process
+    if left:
+        warnings.warn(f"{len(left)} linear-attention kernel(s) keep their autotuning")
+    lat_mean, lat_std = model.load_weights(weight("jeveration.pt"))
+    merge_lora(model)
+    tok = jp.load_text_tokenizer(None)
+    codec = jp.ImageCodec(None, None)
+    codec.load_decoder(weight("decoder512.pt"))
+    for m in codec.decoder.modules():
+        if not isinstance(m, norms):
+            for p in m.parameters(recurse=False):
+                if p.dtype == torch.float32:
+                    p.data = p.data.to(torch.bfloat16)
+    codec.clip.to(torch.bfloat16)  # the CLIP text tower runs once per prompt (cached), its output goes on in fp32
+    codec.to(dev)
+    model.set_codebook(codec.codebook, lat_mean, lat_std)
+    pipe = JeverationPipeline.__new__(JeverationPipeline)
+    pipe.device, pipe.model, pipe.codec = dev, model, codec
+    pipe.ptok, pipe.sptok = jp.PromptTokenizer(tok), jp.SourcePromptTokenizer(tok)
+    original, cache = codec.text_guidance, {}
+
+    def text_guidance(texts):  # the decoder's CLIP text only changes with the prompt
+        key = tuple(texts)
+        if key not in cache:
+            cache.clear()
+            cache[key] = original(texts)
+        return cache[key]
+
+    codec.text_guidance = text_guidance
+    pipe.tg_cache = cache
+    torch.cuda.empty_cache()
+    return pipe
+
+
+class DraftGraphs:
+    """A draft as two recorded CUDA graphs instead of about 3600 single kernel launches from Python (as in
+    Jeveration-VJ 1.5): Python handed the backbone's 2300 small kernels to the GPU one by one and took about as long as
+    the GPU needed to compute them, so the card kept waiting. The graphs run the very same kernels in the same order,
+    and the random draws stay outside them, in the same order as in text_to_image: a seed gives the same draft bit for
+    bit as the plain way.
+    - the backbone pass with the image head, the code heads and the softmax: one graph per prompt length (the masks and
+      rotary positions depend on nothing else; the prompt's word embeddings are looked up once per prompt)
+    - the codes are drawn in between with the draft's generator, as in text_to_image
+    - the decoder up to the 8-bit pixels: one graph
+    A new prompt length is computed once the plain way (that run gives the draft), then recorded. The graphs hold the
+    addresses of the weights: before Jeveration moves to RAM, reset() drops them. A failed recording draws the draft the
+    plain way; after three failures only the plain way is used."""
+
+    MAX_PLANS = 12  # recorded prompt lengths kept
+
+    def __init__(self, pipe):
+        self.pipe, self.m, self.dev = pipe, pipe.model, pipe.device
+        self.failures, self.off = 0, False
+        self.reset()
+
+    def reset(self):
+        self.plans = collections.OrderedDict()  # prompt length -> its recorded backbone pass
+        self.dec = None                         # the recorded decoder pass
+        self.stream = self.pool = None
+        self.state = self.t = None              # the random state and its masked share: one input for every graph
+        self.text = self.emb = self.tg = None
+
+    def failed(self, err):
+        self.failures += 1
+        self.off = self.failures >= 3
+        traceback.print_exc()
+        try:
+            torch.cuda.synchronize()
+        except Exception:
+            pass
+        self.reset()
+        log(f"CUDA graph failed ({type(err).__name__}); this draft the plain way"
+            + ("; from now on always." if self.off else "."))
+
+    def set_prompt(self, prompt):
+        """once per prompt: its word embeddings and the decoder's CLIP text"""
+        ids, mask = self.pipe.ptok([prompt])
+        if not bool(mask.all()):
+            raise ValueError("one prompt has no padding")
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            self.emb = self.m.lm.embed_tokens(ids.to(self.dev))
+        self.tg = self.pipe.codec.text_guidance([prompt]).float()
+        self.text = prompt
+
+    def _record(self, body, arg):
+        """body(arg) once the plain way (Triton compiles and tunes its kernels for a new shape; this run gives the
+        draft), then recorded -> (graph, its static result, the result of the plain run)"""
+        if self.stream is None:
+            self.stream, self.pool = torch.cuda.Stream(), torch.cuda.graph_pool_handle()
+        self.stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(self.stream):
+            first = body(arg)
+        torch.cuda.synchronize()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, pool=self.pool, stream=self.stream, capture_error_mode="thread_local"):
+            out = body(arg)
+        torch.cuda.synchronize()
+        return graph, out, first
+
+    def _plan(self, lp):
+        """what backbone_forward computes before the layers, for a prompt of lp tokens (one prompt: no padding)"""
+        from transformers.masking_utils import create_causal_mask
+        m, lm, dev = self.m, self.m.lm, self.dev
+        n = lp + m.n_tok
+        x = torch.zeros(1, n, lm.config.hidden_size, dtype=self.emb.dtype, device=dev)  # only its shape and type count
+        pos = torch.arange(n, device=dev).view(1, 1, -1).expand(4, 1, -1)
+        block = torch.full((1, n), -1, dtype=torch.long, device=dev)
+        block[:, n - m.n_tok:] = 0
+        ones = torch.ones(1, n, dtype=torch.long, device=dev)
+        full = create_causal_mask(config=lm.config, inputs_embeds=x, attention_mask=ones, past_key_values=None,
+                                  position_ids=pos[0], block_sequence_ids=block)
+        if isinstance(full, torch.Tensor) and full.dtype == torch.bool:
+            full = full | torch.eye(n, dtype=torch.bool, device=dev)
+        return {"emb": self.emb.clone(), "text": self.text, "pos": pos, "full": full,
+                "linear": lm._update_linear_attn_mask(ones, None), "pe": lm.rotary_emb(x, pos[1:])}
+
+    def _decide(self, P):
+        """decide(), code_logits() and the softmax of text_to_image, the masks precomputed in P"""
+        m, lm = self.m, self.m.lm
+        types = lm.config.layer_types
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            state, tt = self.state.float(), self.t
+            tc = (m.t_mlp(tt) + m.h_mlp(torch.zeros_like(tt)))[:, None]
+            c = m.cond(tt)
+            tail = (m.z_in(state) + m.z_pos + tc).to(P["emb"].dtype)
+            h = torch.cat([P["emb"], tail], 1)
+            for i, layer in enumerate(lm.layers[:lm.config.num_hidden_layers]):
+                h = layer(h, position_embeddings=P["pe"], position_ids=P["pos"][0], past_key_values=None,
+                          use_cache=False, attention_mask=P["linear"] if types[i] == "linear_attention" else P["full"])
+            h = lm.norm(h)
+            proj, u = m.head(h[:, -m.n_tok:].float(), state, c)
+            logits = m.code_head(proj.float()) + m.code_wide(u.float())
+        return torch.softmax(logits.float(), -1)
+
+    def _decode(self, D):
+        """codec.decode() and to_uint8() of text_to_image"""
+        codec = self.pipe.codec
+        z = codec.codebook[D["codes"]].float().permute(0, 2, 1).unsqueeze(2)
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            img = codec.decoder(z, D["tg"]).float()
+        return (img.clamp(0, 1) * 255).round().to(torch.uint8).permute(0, 2, 3, 1)[0].contiguous()
+
+    def draft(self, prompt, seed):
+        """the draft for prompt and seed -> uint8 [512, 512, 3] (numpy), the same as text_to_image([prompt], seed)"""
+        from jeveration.random_state import sample_random_state
+        m = self.m
+        if self.text != prompt or self.emb is None:
+            self.set_prompt(prompt)
+        gen = self.pipe.generator(seed)
+        st, tt = sample_random_state(m.mask_emb, m.codebook_std, 1, gen)
+        if self.state is None:
+            self.state, self.t = torch.empty_like(st), torch.empty_like(tt)
+        self.state.copy_(st)
+        self.t.copy_(tt)
+        lp = self.emb.shape[1]
+        P = self.plans.get(lp)
+        if P is None:
+            P = self._plan(lp)
+            P["graph"], P["probs"], probs = self._record(self._decide, P)
+            self.plans[lp] = P
+            while len(self.plans) > self.MAX_PLANS:
+                self.plans.popitem(last=False)
+        else:
+            self.plans.move_to_end(lp)
+            if P["text"] != self.text:
+                P["emb"].copy_(self.emb)
+                P["text"] = self.text
+            P["graph"].replay()
+            probs = P["probs"]
+        codes = torch.multinomial(probs.view(-1, probs.shape[-1]), 1, generator=gen).view(1, m.n_tok)
+        D = self.dec
+        if D is None:
+            D = {"codes": codes.clone(), "tg": self.tg.clone(), "text": self.text}
+            D["graph"], D["out"], out = self._record(self._decode, D)
+            self.dec = D
+        else:
+            D["codes"].copy_(codes)
+            if D["text"] != self.text:
+                D["tg"].copy_(self.tg)
+                D["text"] = self.text
+            D["graph"].replay()
+            out = D["out"]
+        return out.cpu().numpy()
+
+
 def jev_to_gpu():
     """in the GPU thread: Jeveration onto the GPU (load it, or move it back from RAM); make room first"""
     if S.where == "on the GPU":
@@ -710,9 +964,8 @@ def jev_to_gpu():
     S.where = "loading"
     try:
         if S.pipe is None:
-            S.pipe = JeverationPipeline(weight("jeveration.pt"), decoder=weight("decoder512.pt"))
-            S.pipe.model.visual.to("cpu")  # only image-to-image and dense prediction need it: 0.6 GB more room
-            torch.cuda.empty_cache()
+            S.pipe = load_pipeline()
+            S.graphs = DraftGraphs(S.pipe) if GRAPHS else None
             with torch.inference_mode():  # the first call compiles Triton's kernels
                 S.pipe.text_to_image([WARM_PROMPT], S.pipe.generator(0))
             log(f"Jeveration loaded and warmed up in {time.perf_counter() - t:.0f} s")
@@ -735,6 +988,9 @@ def jev_to_cpu():
     if S.pipe is None or S.where != "on the GPU":
         return
     t = time.perf_counter()
+    if S.graphs is not None:
+        S.graphs.reset()  # the graphs hold the addresses of the weights on the card
+    S.pipe.tg_cache.clear()
     S.pipe.model.to("cpu")
     S.pipe.codec.to("cpu")
     torch.cuda.synchronize()
@@ -769,7 +1025,14 @@ def draw_drafts(prompt, n):
     with torch.inference_mode():
         for seed in seeds:
             t = time.perf_counter()
-            img = S.pipe.text_to_image([prompt], S.pipe.generator(seed))[0]  # returns on the CPU: timed to the pixels
+            img = None  # both ways return on the CPU: timed to the pixels
+            if S.graphs is not None and not S.graphs.off:
+                try:
+                    img = S.graphs.draft(prompt, seed)
+                except Exception as e:
+                    S.graphs.failed(e)
+            if img is None:
+                img = S.pipe.text_to_image([prompt], S.pipe.generator(seed))[0]
             ms = (time.perf_counter() - t) * 1000
             name = f"draft_s{seed}.png"
             Image.fromarray(img).save(d / name)
