@@ -15,6 +15,12 @@ def article(phrase: str) -> str:
     return ("an " if vowel else "a ") + phrase
 
 
+def plural(phrase: str) -> bool:
+    """'strangers', 'glowing eyes': no 'a' in front ('glass', 'lotus', 'iris' are one)"""
+    last = phrase.split()[-1] if phrase.split() else ""
+    return last.endswith("s") and not last.endswith(("ss", "us", "is"))
+
+
 def _words(text: str) -> list[str]:
     return [w.strip() for w in text.replace("\n", " ").split(",") if w.strip()]
 
@@ -296,12 +302,13 @@ def depict(thing: str, family: str | None, creature: bool) -> str | None:
     r = random.random()
     if r < 0.3:
         return None
+    a = (lambda p: p) if plural(thing) else article
     if r < 0.65:
         templates = TEMPLATES.get(family or "") or random.choice(list(TEMPLATES.values()))
-        return article(random.choice(templates[0 if creature else 1]).format(thing))
+        return a(random.choice(templates[0 if creature else 1]).format(thing))
     if creature:
-        return f"a glowing {thing} {random.choice(ACTIONS)}"
-    return article(random.choice(STATES).format(f"glowing {thing}"))
+        return a(f"glowing {thing} {random.choice(ACTIONS)}")
+    return a(random.choice(STATES).format(f"glowing {thing}"))
 
 
 def similar_thing(key: str, avoid=()) -> str:

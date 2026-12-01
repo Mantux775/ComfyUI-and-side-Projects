@@ -11,7 +11,7 @@ Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.5.3.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.3/Jeveration-VJ-1.5.3.zip),
+1. Download [**Jeveration-VJ-1.5.4.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.4/Jeveration-VJ-1.5.4.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd` (if Windows warns: More info, Run anyway). To update, unpack
    it over the old folder.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.
@@ -27,10 +27,12 @@ Experimental.
 - **Listens** to the microphone (your words) and to the sound of this PC (the music and its singing) at once.
 - **Words become the picture:** sung and spoken words (English). Whisper large-v3-turbo reads the voice split off the
   music at the end of each sung line and at least every 2 seconds; a thing sung is on the screen about 1.8 s later,
-  for at least 3 seconds. Abstract words have several pictures each ("feelings": butterflies, northern lights,
-  fireflies …), words the lists do not know come carried by a thing ("destiny": a comet of destiny). Common things
-  such as "head" or "eyes" come now and then, someone addressed ("baby", "girl") never. The status shows the
-  word and its picture.
+  for at least 3 seconds. Every word Whisper hears counts, unsure ones too (no cross-check against the voice track,
+  only a low threshold), and the whole line gives the context ("the gloom", "of strangers"). Abstract words have
+  several pictures each ("feelings": butterflies, northern lights, fireflies …; "human": a human silhouette, a
+  humanoid robot …), words the lists do not know come carried by a thing ("horizon": a lantern of horizon). "I love
+  you" brings a heart; common things such as "head" or "eyes" come whenever nothing more particular is sung,
+  someone addressed ("baby", "girl") never. The status shows the word and its picture.
 - **Between words, the music's subjects:** thousands per music style (a neon fox for electro, a fox wearing a gold
   chain for hip-hop), or your own. Now and then a similar subject follows and the picture morphs into it.
 - **VJ animation on the beat:** seven sets that switch by themselves, now and then with multiples, collage,
@@ -64,6 +66,8 @@ RTX 5060 Ti 16 GB, Windows 11:
 | Start until ready | about 30 s |
 | Things sung that can be drawn, heard / shown (4 songs) | 68 of 72 / 46 |
 | A word called into the microphone (music 12 dB below the voice) | 12 of 14 |
+| Sung readings that bring a picture (481 readings of 3 songs, replayed) | 44 % (1.5.3: 39 %) |
+| Spoken test lines end to end ("We are human after all", "I love you" …) | 7 of 7 with a thing came as a picture |
 
 ## Hardware
 

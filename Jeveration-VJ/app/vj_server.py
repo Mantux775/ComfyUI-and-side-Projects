@@ -66,11 +66,11 @@ import numpy as np  # noqa: E402
 
 from capture import SystemAudio, output_devices  # noqa: E402
 from listen import COLORS, MATERIALS, Ears  # noqa: E402
-from themes import CREATURES, THEMES, depict, similar_thing, subject_for, swap_thing  # noqa: E402
+from themes import CREATURES, THEMES, depict, plural, similar_thing, subject_for, swap_thing  # noqa: E402
 from words import CARRIERS, CREATURE_WORDS, VARIANTS  # noqa: E402
 from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)
@@ -780,7 +780,7 @@ class Engine:
             kind, shown, said = ev[2], ev[3], ev[4]
             # a word as it came ('a glowing dog'), or already shown another way with its article ('a neon dog')
             base = ((shown if shown.startswith(("a ", "an ")) else
-                     f"a glowing {shown}" if " " not in shown else f"glowing {shown}")
+                     f"a glowing {shown}" if " " not in shown and not plural(shown) else f"glowing {shown}")
                     if kind in ("speech", "lyric") else shown)
         else:
             kind = "mine" if s["subjects"] else "music"

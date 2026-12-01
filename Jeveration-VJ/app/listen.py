@@ -28,7 +28,7 @@ import numpy as np
 
 import models as modelfiles
 from words import (ADDRESS, ADJECTIVES, COMPOUNDS, COPULA, DETERMINERS, DRAWABLE, GENERIC, NOT_A_THING, ONOMATOPOEIA,
-                   PICTURES, STOP, SYNONYMS, VERBISH)
+                   PICTURES, PREPOSITIONS, STOP, SYNONYMS, VERB_PICTURES, VERBISH)
 
 RATE = 48000
 KEEP_S = 30
@@ -195,7 +195,16 @@ def _specific(key: str) -> bool:
     return key not in GENERIC and key not in _ABSTRACT
 
 
-def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tuple[str, float, str, int]]:
+def proper_names(text: str) -> set:
+    """the words Whisper writes with a capital letter in the middle of a sentence: names ('Becky Haskell', 'LeBron');
+    a word the lists do not know is then no thing to draw"""
+    toks = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?|[.!?]", text)
+    return {t.lower() for i, t in enumerate(toks) if i and t[0].isupper() and toks[i - 1] not in ".!?"
+            and t != "I" and not t.startswith("I'")}
+
+
+def candidates(text: str, strict: bool = False, animals: bool = True,
+               names: set = frozenset()) -> list[tuple[str, float, str, int]]:
     """the things of a line that can be drawn, each with a score: (phrase, score, key, times), key is the thing in
     the singular and times how often it came in the line. Concrete things score above abstract ones ('love' is a
     heart), particular ones above common ones ('ninja' above 'girl'), described ones a bit more ('red dragon').
@@ -229,7 +238,8 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
             continue
         saying = False
         noun = known = _drawable(w)
-        if noun and w in VERBISH and not (prev in DETERMINERS or prev2 in DETERMINERS or pending or alone):
+        if noun and w in VERBISH and w not in VERB_PICTURES and not (prev in DETERMINERS or prev2 in DETERMINERS
+                                                                     or pending or alone):
             noun = ""                # 'I can't bear', 'fly away'
         key = _key(noun)
         direct = bool(noun) and noun == w and _specific(key)     # the word itself, a particular thing
@@ -249,10 +259,13 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
             if all(o[0] != phrase for o in out):
                 out.append((phrase, score, key))
         elif (strict and det and not known and w.isalpha() and len(w) > 3 and w not in STOP and w not in NOT_A_THING
-              and w not in GENERIC and not w.endswith(("ly", "ed", "ing"))):
+              and w not in GENERIC and not w.endswith(("ly", "ed", "ing")) and w not in names
+              and (nxt == "." or nxt in STOP or nxt in COPULA or "'" in nxt)):
+            # (no name, and the end of the phrase: with another word right after it, it describes that one, 'a major
+            # influence')
             # (not the common words the lists hold back, 'head', 'face'; not '-ing' forms: 'the feeding' came live)
-            # in a song, a word the lists do not know right after 'the', 'my', 'a' (maybe with describing words in
-            # between) is most likely a thing too ('the promise', 'a golden horizon'): Jeveration draws it as it is,
+            # in a song, a word the lists do not know right after 'the', 'my', 'a' or 'of', 'in', 'with' (maybe with
+            # describing words in between) is most likely a thing too ('the gloom', 'of strangers'): Jeveration draws it,
             # the lists frame the pictures less; it is drawn carried by a thing (unknown_thing, words.CARRIERS)
             phrase = " ".join(pending + [w])
             times[w] = times.get(w, 0) + 1
@@ -261,7 +274,7 @@ def candidates(text: str, strict: bool = False, animals: bool = True) -> list[tu
         elif (not known and w not in STOP and len(w) > 2 and not after_is      # 'you're beautiful' is not a thing
               and not (len(w) > 5 and w.endswith(("ing", "ed", "ly")))):
             unknown.append(" ".join(pending + [w]))
-        prev_direct, prev, pending, det = direct, w, [], w in DETERMINERS
+        prev_direct, prev, pending, det = direct, w, [], w in DETERMINERS or w in PREPOSITIONS
     if not out and not strict and short and unknown:
         found = _guess([w for w in content if not _adjective(w)])
         phrase = found or " ".join(unknown)      # a short call: 'vacuum cleaner' stays one thing
@@ -358,25 +371,52 @@ def said_word(text: str, phrase: str, key: str) -> str:
     return phrase
 
 
+# the words a compound is made of ('heartbeat': heart, beat): a compound sung counts when one of its words is new
+_PARTS = {}
+for _pair, _one in COMPOUNDS.items():
+    _PARTS.setdefault(_one, set()).update(_pair.split())
+
+
+def _sung_now(text: str, phrase: str, key: str, new: set) -> bool:
+    """a thing of the line whose word was sung since the last reading (the windows overlap: the rest of the line
+    came before and only gives the context)"""
+    words = set(phrase.split()) | {said_word(text, phrase, key).split()[-1] if phrase else ""}
+    for w in list(words):
+        words |= _PARTS.get(w, set()) | _PARTS.get(w.rstrip("s"), set())
+    return bool(words & new)
+
+
 def things_sung(text: str, animals: bool = True, recent: Recent | None = None,
-                now: float | None = None) -> list[tuple[str, str]]:
+                now: float | None = None, new: set | None = None, names: set = frozenset()) -> list[tuple[str, str]]:
     """every thing of a sung line that can be drawn, in random order, as (thing, the word sung for it): the particular
-    things, the pictures of abstract words ('voices': a voice) and now and then a common thing (COMMON_CHANCE: 'voices
-    in my head' brought the voice every time, never the head), never someone addressed ('baby', 'girl'); a line with
+    things, the pictures of abstract words ('voices': a voice) and the common things: always when nothing more
+    particular is sung, beside it now and then (COMMON_CHANCE: 'voices in my head' brought the voice every time, never
+    the head); never someone addressed ('baby', 'girl'); a line with
     nothing else brings the song's theme every other time (THEME_CHANCE), the particular thing sung most often lately
     (word "": nothing new was sung): a word misheard twice ('egg') came back with every such line. Otherwise nothing,
     and the music's subjects go on. Before, a reading gave one thing and the others were lost: live about half of the
-    things heard never became a picture."""
-    c = candidates(text, strict=True, animals=animals)
+    things heard never became a picture.
+    new: the words sung since the last reading. text is then the whole line Whisper heard, for the context ('the' and
+    'gloom' came in two readings, and the words of the second alone held no thing: 'gloom' was lost), and only the
+    things of new words count."""
+    c = candidates(text, strict=True, animals=animals, names=names)
+    if new is not None:
+        c = [x for x in c if _sung_now(text, x[0], x[2], new)]
+        if not c:
+            return []
     if not c:
         return []
     now = time.time() if now is None else now
     if recent is not None:
         for key, n in {key: n for _, _, key, n in c}.items():
             recent.add(key, now, recent.per_reading * n)
+    # a common thing ('heart' for love, 'sun', 'eyes') comes whenever the line has nothing more particular (before,
+    # 'I love you' brought no picture at all), beside a particular one now and then ('voices in my head': the head
+    # too); someone addressed ('baby', 'girl') never
+    particular = any(key not in GENERIC for _, _, key, _ in c)
     out = []
     for phrase, _, key, _ in c:
-        if key in GENERIC and (key in ADDRESS or random.random() >= COMMON_CHANCE):
+        if key in GENERIC and (key in ADDRESS or (particular and random.random() >= COMMON_CHANCE)):
             continue
         if phrase not in [p for p, _ in out]:
             out.append((phrase, said_word(text, phrase, key)))
@@ -637,9 +677,12 @@ class Ears:
             self._set(sung=text, sung_at=now)
         if not words:
             return
-        line = " ".join(w["word"] for w in words)
-        self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, {w["word"] for w in words})]
-        phrases = things_sung(clean_text(line, marks=True), animals=self.wanted["sounds"], recent=self._song, now=now)
+        new = {w["word"] for w in words}
+        self._sung = [x for x in self._sung if now - x[0] < 12.0] + [(now, new)]
+        # the things from the whole line heard (the context), counted only for the words sung since the last reading
+        line = text or " ".join(w["word"] for w in words)
+        phrases = things_sung(clean_text(line, marks=True), animals=self.wanted["sounds"], recent=self._song, now=now,
+                              new=new, names=proper_names(line))
         if ear and ear.log:
             ear.log[-1]["picked"] = [p for p, _ in phrases]
         with self.lock:

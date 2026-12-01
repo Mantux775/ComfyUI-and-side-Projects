@@ -4,12 +4,13 @@ Every SEP_STEP seconds the newest part of the sound of this PC goes through Mel-
 gets CONTEXT seconds of music before the new part), so the voice track is always fresh. Whisper reads the last WINDOW
 seconds of that track with word times as soon as a sung line has ended (LINE_QUIET seconds without voice after singing)
 and at least every STEP seconds while the singing goes on: the last word of a line, often the thing it is about, comes
-right away instead of after up to two seconds. A word counts when
-- someone sings there: the voice makes up a good part of the sound at the word (in pauses Whisper invents 'Thank you.'
-  and the like; measured: 0 % voice there),
-- Whisper is fairly sure of it (its word probability), less so where the voice clearly sings or when the reading
-  before heard the same word at the same place in the song (that only helps and is never required: two recognizers
-  agreed on 9 % of the words in the forensics),
+right away instead of after up to two seconds. Whisper reads only when someone sings in the window (the voice is at
+least WINDOW_VOICE of the sound: pure instrumentals stay unread, there it invents 'Thank you.' and the like). A word
+counts when
+- Whisper gives it a word probability of at least MIN_P, low on purpose: rather an unsure word than none. The
+  cross-check of every word against the voice track (its share of the sound) and the stricter thresholds are gone:
+  in three live tests they had dropped real words such as 'skate' (p 0.97 at 7 % voice), 'life', 'head' and
+  'people' (p about 0.07), and kept only words that came anyway,
 - it is not one more round of a loop ('sirs, sirs, sirs ...') and was not counted already: the windows overlap, each
   sung word counts once, by its time in the song. A word cut off by the end of the window waits for the next
   reading, unless the reading before heard it too.
@@ -40,10 +41,9 @@ CONTEXT = 1.0       # music before the new part, for the separation
 WINDOW = 6.0        # seconds of voice Whisper reads
 TAIL = 0.2          # a word ending in the last 0.2 s of the window (cut off) waits for the next reading
 # generous on purpose: rather a wrong word now and then than none (the user's choice for a VJ)
-MIN_VOICE = 0.1     # the voice's share of the sound at a word (pauses: 0 to 0.05, singing: 0.2 to 1)
-MIN_P = 0.25        # Whisper's word probability
-MIN_P_SURE = 0.1    # ... where someone clearly sings (Whisper is unsure even of right sung words: 'coconut' came
-SURE_VOICE = 0.4    # with 0.21 to 0.26 where the voice was 86 % of the sound) or when the reading before heard it
+MIN_VOICE = 0.1     # a line has ended: the voice below this share of the sound (pauses: 0 to 0.05, singing: 0.2 to 1)
+WINDOW_VOICE = 0.05  # Whisper reads a window only when the voice is at least this share of its sound
+MIN_P = 0.05        # Whisper's word probability (right sung words came with 0.05 to 0.25: 'coconut', 'life')
 SAME_AT = 0.6       # seconds: the same word at the same place in the song
 # what Whisper writes when nobody sings (YouTube endings, subtitle credits)
 INVENTED = re.compile(r"^(thank you|thanks|thank you (very much|so much|for watching)|thanks for watching|bye|you|"
@@ -169,7 +169,7 @@ class SongEar:
         self.ms_split = 0
         self.log.append(entry)
         w, m = self.voice[-int(WINDOW * ASR_RATE):], self.mix[-int(WINDOW * ASR_RATE):]
-        if len(w) < ASR_RATE or _rms(w) < MIN_VOICE * _rms(m):
+        if len(w) < ASR_RATE or _rms(w) < WINDOW_VOICE * _rms(m):
             self.prev, self.text = [], ""              # nobody sings in the window
             return []
         return self._read(w, m, end, entry)
@@ -214,13 +214,12 @@ class SongEar:
                 at = start + wd.start
                 i0 = max(0, int(wd.start * ASR_RATE))
                 i1 = max(i0 + ASR_RATE // 50, int(wd.end * ASR_RATE))
-                share = _rms(w[i0:i1]) / max(_rms(m[i0:i1]), 1e-6)
+                share = _rms(w[i0:i1]) / max(_rms(m[i0:i1]), 1e-6)     # the voice at the word: for the log only
                 again = any(_same(word, pw) and abs(at - pt) < SAME_AT for pt, pw in self.prev)
                 heard.append((at, word))
                 loop = word == last
                 last = word
-                why = ("loop" if loop else "no voice" if share < MIN_VOICE
-                       else "unsure" if wd.probability < (MIN_P_SURE if again or share >= SURE_VOICE else MIN_P)
+                why = ("loop" if loop else "unsure" if wd.probability < MIN_P
                        else "wait" if start + wd.end > end - TAIL and not again
                        else "counted" if any(_same(word, cw) and abs(at - ct) < SAME_AT for ct, cw in self.counted)
                        else "")

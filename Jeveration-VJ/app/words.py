@@ -237,6 +237,27 @@ VARIANTS = {
     "birthday cake": ["birthday cake", "gift boxes", "party balloons", "cupcake with a candle"],
     "wedding cake": ["wedding cake", "wedding rings", "bridal bouquet", "wedding arch with flowers"],
     "jack o lantern": ["jack o lantern", "witch hat", "ghost", "bats in front of a full moon", "haunted house"],
+    # sung often and missing before: "We are human after all" never brought a picture
+    "human": ["glowing human silhouette", "humanoid robot", "human face", "open human hand", "dancing human figure",
+              "robot and human holding hands"],
+    "destiny": ["red thread between two hands", "crossroads under the stars", "hourglass", "wheel of fortune",
+                "stars aligning in a row"],
+    "promise": ["two hands with linked little fingers", "golden ring", "sealed envelope", "rising sun over the sea"],
+    # frequent song words that were missing too (30 of 340 checked)
+    "spring": ["cherry blossoms", "blooming meadow", "spring flowers in the sun", "bird nest with chicks",
+               "butterfly on a flower"],
+    "rooftop at night": ["rooftop at night", "city rooftops under the stars", "cat on a roof"],
+    "prison bars": ["prison bars", "open birdcage", "broken chains", "prison cell window with light"],
+    "picture frame": ["picture frame", "polaroid photos on a string", "painting on an easel"],
+    "sealed envelope": ["sealed envelope", "envelope with a wax seal", "paper plane"],
+    "storybook": ["open storybook", "old books", "book with glowing pages", "castle rising out of a book"],
+    "silence": ["calm lake at night", "empty room with a single chair", "full moon over still water",
+                "snowy forest at night"],
+    "enemy": ["masked villain", "two crossed swords", "dark knight", "snake in the grass"],
+    "superstar": ["rock star on stage", "spotlight on a stage", "golden star", "crowd with raised hands"],
+    "ink swirling in water": ["ink swirling in water", "ink drops on paper", "fountain pen", "octopus in a cloud of ink"],
+    "cracked earth": ["cracked earth", "crumbling stone wall", "split mountain", "falling rocks"],
+    "golden statue of a hero": ["golden statue of a hero", "dragon", "knight in armor", "ancient temple"],
 }
 
 # Abstract words from songs and speech -> something to draw
@@ -280,7 +301,15 @@ PICTURES = {
     "lights": "neon lights", "wings": "angel wings", "gold": "gold bars", "bling": "sparkling gold jewelry",
     "buddha": "golden buddha statue", "chopstick": "chopsticks", "chopsticks": "chopsticks",
     "boogie": "dance", "loco": "swirling vortex", "crazy": "swirling vortex", "drink": "drink",
-    "drinks": "drink",
+    "drinks": "drink", "human": "human", "humans": "human", "humanity": "human", "destiny": "destiny",
+    "fate": "destiny", "promise": "promise", "promises": "promise", "gloom": "rain clouds", "bills": "golden coins",
+    "woods": "foggy forest", "spring": "spring", "roof": "rooftop at night", "prison": "prison bars",
+    "picture": "picture frame", "pictures": "picture frame", "letter": "sealed envelope", "letters": "sealed envelope",
+    "story": "storybook", "stories": "storybook", "pages": "storybook", "ink": "ink swirling in water",
+    "thoughts": "human brain", "neon": "neon lights", "silence": "silence", "echo": "sound waves", "echoes": "sound waves",
+    "heartache": "broken heart", "earthquake": "cracked earth", "enemy": "enemy", "enemies": "enemy",
+    "legend": "golden statue of a hero", "idol": "superstar", "icon": "superstar", "superstar": "superstar",
+    "rockstar": "superstar", "lucky": "four leaf clover",
 }
 
 # common in songs and little to draw on their own: a more particular thing in the same line wins
@@ -299,6 +328,9 @@ slide spark spray stamp stick strike tank tie toast top trip trumpet whistle win
 cook dress drill hammer iron jam jet kick lock mask nail paddle paint pitch race rake ram rule sail sled ski skate
 storm surf swim tear thunder tire walk water yoyo jump run climb sleep dream hope love hug shoot shot fight head
 """.split())
+# of those, the ones whose picture fits the verb as well: they count without an article ('I love you': the heart,
+# 'I know I should sleep': the moon); before, the most sung word 'love' came only as a noun ('my love')
+VERB_PICTURES = set("""love kiss hug dream dance smile sleep rain hope fight""".split())
 DETERMINERS = set("""a an the my your his her its our their this that these those some every no one two three four
 five many few several each another""".split())
 
@@ -314,7 +346,13 @@ NOT_A_THING = set("""end ends rest stuff point points reason reasons name names 
 moment moments minute minutes hour hours year years week weeks step steps lie lies problem problems question questions
 answer answers sense idea ideas plan plans help shame fault mistake mistakes number numbers matter fact case deal while
 edge middle bottom beginning ending other others best worst first last only next same whole half most more less least
-yeah yea ooh whoa hey mmm uh ah oh na la da ya yo""".split())
+yeah yea ooh whoa hey mmm uh ah oh na la da ya yo
+course vain front top doubt purpose general spite between order return touch reach sight control tune common
+particular advance charge style view""".split())
+# after these, as after an article, a word the lists do not know is most likely a thing ("of strangers", "with
+# fire"); the fixed phrases ("of course", "in vain", "much in common") are in NOT_A_THING. Not "on", "in", "over",
+# "around": they belong to the verb too often ("your light shines on, brightens each day")
+PREPOSITIONS = set("""of with from into through under inside within without upon beneath beyond against""".split())
 
 # animal sounds and other noises said as words ("Woof!")
 ONOMATOPOEIA = {
@@ -361,6 +399,9 @@ COMPOUNDS = {
 DRAWABLE |= set(COMPOUNDS.values())
 # common things that were missing altogether: 'voices in my head' could never bring the head
 DRAWABLE |= {"head", "bed", "room"}
+# common in songs and missing as well (found by checking 230 frequent song words against the lists)
+DRAWABLE |= {"ashes", "blade", "bomb", "bullet", "cigarette", "dust", "feet", "fingers", "machine", "photo", "screen",
+             "spotlight", "stranger", "target", "teeth", "tongue", "wall", "captain", "ruby", "emerald"}
 
 # words after which a describing word says how something is, not which thing ('the stars are shining bright')
 COPULA = set("""is are was were be been being am seem seems seemed look looks looked feel feels felt become becomes
