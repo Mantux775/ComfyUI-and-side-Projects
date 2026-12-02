@@ -11,7 +11,7 @@ Experimental.
 
 ## Start
 
-1. Download [**Jeveration-VJ-1.5.4.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.4/Jeveration-VJ-1.5.4.zip),
+1. Download [**Jeveration-VJ-1.5.5.zip**](https://github.com/Mantux775/ComfyUI-and-side-Projects/releases/download/jeveration-vj-v1.5.5/Jeveration-VJ-1.5.5.zip),
    unpack it and double-click `Start-Jeveration-VJ.cmd` (if Windows warns: More info, Run anyway). To update, unpack
    it over the old folder.
 2. The first start sets up Python and the packages in that folder: about 4 GB, 5 to 15 minutes, no admin rights.

@@ -70,7 +70,7 @@ from themes import CREATURES, THEMES, depict, plural, similar_thing, subject_for
 from words import CARRIERS, CREATURE_WORDS, VARIANTS  # noqa: E402
 from listen import unknown_thing  # noqa: E402
 
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 SIZE = 512
 VIEWER_TIMEOUT = 4.0  # s without a request for a picture: stop drawing
 BOOT = time.time()    # the page reloads itself when this changes (a restarted server may bring a new page)

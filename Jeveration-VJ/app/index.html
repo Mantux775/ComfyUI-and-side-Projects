@@ -265,6 +265,9 @@ const t = (de, en) => (DE ? de : en)
 document.documentElement.lang = DE ? 'de' : 'en'
 for (const el of document.querySelectorAll('[data-de]')) el.textContent = DE ? el.dataset.de : el.dataset.en
 const $ = (id) => document.getElementById(id)
+// a request whose answer is not needed still reads it to the end: Chrome keeps every unread answer open (a handle and
+// some memory each), and with /features ten times a second the page grew by gigabytes until the tab went white
+const send = (url, opts) => fetch(url, opts).then((r) => r.arrayBuffer()).catch(() => {})
 
 // a hint on mouse-over for every control: [German, English], set on its row
 const TIPS = {
@@ -439,7 +442,7 @@ function postSettings () {
     // the system audio only from a started page: a second page still on its start screen turned it off for the show
     if (started) body.system = S.sysOn
     for (const k of SERVER_KEYS) body[k] = S[k]
-    fetch('/settings', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
+    send('/settings', { method: 'POST', body: JSON.stringify(body) })
   }, 150)
 }
 
@@ -750,7 +753,7 @@ setInterval(() => {
     let o = 0
     for (const c of tap.chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); out[o++] = v < 0 ? v * 32768 : v * 32767 }
     tap.chunks = []; tap.len = 0
-    fetch('/audio', { method: 'POST', headers: { 'X-Rate': String(ac.sampleRate), 'X-Kind': tap.kind }, body: out.buffer }).catch(() => {})
+    send('/audio', { method: 'POST', headers: { 'X-Rate': String(ac.sampleRate), 'X-Kind': tap.kind }, body: out.buffer })
   }
 }, 250)
 
@@ -898,7 +901,7 @@ setInterval(() => {
   const body = { energy: A.energy, bass: A.bass, mid: A.mid, treble: A.treble, bpm: A.bpm, beats: A.beatsPending,
     drops: A.dropsPending }
   A.beatsPending = 0; A.dropsPending = 0
-  fetch('/features', { method: 'POST', body: JSON.stringify(body) }).catch(() => {})
+  send('/features', { method: 'POST', body: JSON.stringify(body) })
 }, 100)
 
 // ------------------------------------------------------------------ WebGL2 renderer
@@ -1252,8 +1255,9 @@ async function pull () {
         // the usual gap between pictures (the median: a picture that waited for Whisper does not count)
         const gaps = stat.frames.slice(1).map((x, i) => x - stat.frames[i]).sort((a, b) => a - b)
         stat.gap = gaps.length >= 2 ? gaps[gaps.length >> 1] : Infinity
-      } else if (r.status !== 204) {
-        await new Promise((res) => setTimeout(res, 800))
+      } else {
+        await r.arrayBuffer()   // an empty or failed answer is read too, so it does not stay open
+        if (r.status !== 204) await new Promise((res) => setTimeout(res, 800))
       }
     } catch (e) {
       await new Promise((res) => setTimeout(res, 1000))
@@ -1549,7 +1553,7 @@ function showModels () {
     : (d.error ? t('Fehler: ', 'Error: ') + d.error : '')
 }
 $('models-go').addEventListener('click', () => {
-  fetch('/models/download', { method: 'POST', body: '{}' }).catch(() => {})
+  send('/models/download', { method: 'POST', body: '{}' })
   $('models-go').hidden = true
 })
 
