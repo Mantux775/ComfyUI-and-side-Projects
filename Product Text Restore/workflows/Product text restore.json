@@ -1,5 +1,5 @@
 {
- "id": "5b023712-3eba-4206-998b-82b4cb7954d9",
+ "id": "12da2ec8-d5c6-4aa9-9647-c13e8aa38154",
  "revision": 0,
  "last_node_id": 10,
  "last_link_id": 15,
@@ -200,7 +200,8 @@
     0,
     true,
     1.0,
-    0.35
+    0.35,
+    ""
    ]
   },
   {
@@ -270,7 +271,7 @@
     1.0,
     "light",
     0.0,
-    "print only",
+    "label",
     0.05,
     0.0,
     1.0,
@@ -503,7 +504,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "## Product Text Restore\n\nPuts the **real print** back onto a product in an AI video (MiniMax H3 product replacement, LTX, Wan ...). The video model keeps the product's shape and colour but melts its small print; this workflow does not generate letters, it copies them from a sharp reference and lays them onto the clip's own surface, with the clip's light and softness.\n\n**Use**\n1. **Load Video**: your generated clip.\n2. **Load Image**: a sharp, straight-on picture of the same product side. A packshot on a plain background works as it is. For a photo, open the mask editor (right-click > Open in MaskEditor) and paint over the label.\n3. Run. Check **tracking** (green outline = found) and **restored**.\n\n**If the print is not found** (very soft clips): connect product masks (e.g. SAM 2/3) to `product_masks`, or give `start_corners` (top-left, top-right, bottom-right, bottom-left of the print in `start_frame`).\n\n**Settings**\n- `soften` 1 = the print as soft as the clip around it (natural), 0 = sharp.\n- `replace` print only = only where the reference has print; the clip's own edges and frame lines stay. whole area = also wipes melted letters elsewhere in the area.\n- `margin` 0 = automatic: a packshot's product mask shrinks, a painted mask grows a little.\n- `print_size`: raise it for big bold lettering.\n- Hands in front of the print stay in front (`occlusion` auto).\n\nFlat prints and gently curved labels (bottles, cans from the front). A label that turns around a bottle by more than about 30 degrees needs a reference of that side.\n"
+    "## Product Text Restore\n\nPuts the **real print** back onto a product in an AI video (MiniMax H3 product replacement, LTX, Wan ...). The video model keeps the product's shape and colour but melts its small print; this workflow does not generate letters, it copies them from a sharp reference and lays them onto the clip's own surface, with the clip's light and softness.\n\n**Use**\n1. **Load Video**: your generated clip.\n2. **Load Image**: a sharp, straight-on picture of the same product side. A packshot on a plain background works as it is. For a photo, open the mask editor (right-click > Open in MaskEditor) and paint over the label.\n3. Run. Check **tracking** (green outline = found) and **restored**.\n\n**If the print is not found or lands somewhere else** (a small bottle next to a face): give a rough box around the product in `search_boxes`, one per shot: `frame: x0,y0,x1,y1` in pixels of the clip, e.g. `30: 400,880,600,1110` (corners read in any image viewer, Paint shows them at the bottom). Several shots: one line each. The tracking preview shows the boxes in cyan.\n\n**Settings**\n- `soften` 1 = the print as soft as the clip around it (natural), 0 = sharp.\n- `replace` label = the whole print area; the melted print is removed once per shot (no shimmer) and filled in from the glass around it; shots the clip already prints right stay as they are. print only = the older patches around the print.\n- `margin` 0 = automatic: a packshot's product mask shrinks, a painted mask grows a little.\n- `print_size`: raise it for big bold lettering.\n- Hands in front of the print stay in front (`occlusion` auto).\n\nFlat prints and gently curved labels (bottles, cans from the front). A label that turns around a bottle by more than about 30 degrees needs a reference of that side.\n"
    ],
    "title": "Read me"
   }

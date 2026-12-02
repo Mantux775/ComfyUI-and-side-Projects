@@ -5,13 +5,14 @@ Video models (MiniMax H3, LTX, Wan ...) keep the shape and colour of a product b
 letters. It follows the printed surface through the clip and puts the print from a sharp reference image back onto it:
 
 1. "Product Text Restore: Track" finds the print in every shot (SIFT, else a coarse search over sizes and angles,
-   else a product mask from SAM or four corners you give) and follows it (optical flow + ECC on the blurred layout,
-   checked against the reference). On soft, melted frames the poses found against the reference swim; there the
-   print follows the clip's own motion from frame to frame, and the reference only corrects its drift. Frames a
-   screen recording repeats keep exactly the pose of the frame they repeat.
+   else a search box or product mask you give) and then aligns every frame of a shot directly onto the shot's best
+   frame, which has the clip's own softness and melted letters. Nothing is chained, so nothing drifts, and nothing is
+   smoothed: when the video jerks, the print jerks along. Frames a screen recording repeats keep exactly the pose of
+   the frame they repeat.
 2. "Product Text Restore: Apply" keeps the clip's own surface (colour, light, glass, softness) and only swaps the
-   letters: the melted ones (also where they run wider than the real print) are replaced by the clip's surface, the
-   reference print is laid on top. A hand in front stays in front.
+   letters: per shot, on the median of its straightened frames, the melted print is removed once and filled in from
+   the glass around it, so the fill cannot shimmer; the reference print is laid on top. Shots whose print the clip
+   already draws right (a sharp close-up) are left as they are. A hand in front stays in front.
 
 Works for flat prints and gently curved labels (bottles, cans seen from the front). MIT License.
 """
@@ -63,6 +64,24 @@ def _progress(total):
     return cb
 
 
+def _boxes(text):
+    """'12: 400,880,600,1110; 230: 300,1000,480,1300' -> {12: (400.0, 880.0, 600.0, 1110.0), ...}: a rough box around
+    the product, in pixels of the clip, in any frame of the shot it is for (one per shot)."""
+    out = {}
+    for part in (text or "").replace("\n", ";").split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise ValueError(f"search_boxes: '{part}' needs 'frame: x0,y0,x1,y1'")
+        f, box = part.split(":", 1)
+        v = [float(x) for x in box.replace(" ", ",").split(",") if x.strip()]
+        if len(v) != 4:
+            raise ValueError(f"search_boxes: '{part}' needs four numbers x0,y0,x1,y1")
+        out[int(f)] = (min(v[0], v[2]), min(v[1], v[3]), max(v[0], v[2]), max(v[1], v[3]))
+    return out
+
+
 def _small(frames, width=720):
     """Previews at most `width` wide, so a long clip does not need a second full-size copy."""
     import cv2
@@ -101,29 +120,38 @@ class ProductTextRestoreTrack:
                                                       "beyond recognition."}),
                 "start_corners": ("STRING", {"default": "", "tooltip": "Optional, when the print is not found: "
                                              "'x,y x,y x,y x,y' = top-left, top-right, bottom-right, bottom-left of "
-                                             "the reference print's outline in frame start_frame."}),
+                                             "the reference print's outline in frame start_frame. Easier: "
+                                             "search_boxes."}),
                 "start_frame": ("INT", {"default": 0, "min": 0, "max": 100000,
                                         "tooltip": "The frame start_corners refers to."}),
                 "split_shots": ("BOOLEAN", {"default": True, "tooltip": "Find cuts and search every shot anew (for "
                                                                          "montages). Off for one continuous shot."}),
                 "smooth": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 6.0, "step": 0.1,
-                                     "tooltip": "How calm the print moves (centred, no lag): 1 = as much as the "
-                                                "noise of each shot needs, higher = calmer. 0 = the pose found in "
-                                                "each frame, unsmoothed."}),
+                                     "tooltip": "Smoothing of the first rough poses only. The final poses come from "
+                                                "aligning every frame onto the shot's best frame and are not "
+                                                "smoothed: when the video jerks, the print has to jerk along."}),
                 "min_fit": ("FLOAT", {"default": 0.35, "min": 0.05, "max": 0.95, "step": 0.01,
                                       "tooltip": "How well the layout must fit (0..1) before the print is put back. "
                                                  "Correctly placed: about 0.6 to 0.9."}),
+                "search_boxes": ("STRING", {"default": "", "multiline": True,
+                                            "tooltip": "Optional, for small products the search misses or mistakes "
+                                                       "(a bottle next to a face): one rough box around the product "
+                                                       "per shot, 'frame: x0,y0,x1,y1' in pixels of the clip, e.g. "
+                                                       "'30: 400,880,600,1110'. Several shots: one line each or "
+                                                       "separated by ';'. The preview shows the boxes in cyan."}),
             },
         }
 
     def track(self, images, reference, reference_mask=None, product_masks=None, start_corners="", start_frame=0,
-              split_shots=True, smooth=1.0, min_fit=0.35):
+              split_shots=True, smooth=1.0, min_fit=0.35, search_boxes=""):
+        import cv2
         frames = _np(images)
         ref = _np(reference)[0]
+        boxes = _boxes(search_boxes)
         trk = core.track(frames, ref, track_mask=_mask(reference_mask, ref.shape[:2]),
                          product_masks=_masks(product_masks, len(frames)), start_corners=start_corners,
                          start_frame=start_frame, smooth=smooth, min_confidence=min_fit, split_shots=split_shots,
-                         progress=_progress(len(frames)), log=LOG.info)
+                         progress=_progress(len(frames)), log=LOG.info, regions=boxes or None)
         small = _small(frames)
         k = small.shape[2] / frames.shape[2]
         scaled = dict(trk)
@@ -131,6 +159,16 @@ class ProductTextRestoreTrack:
             S = np.diag([k, k, 1.0])
             scaled["H"] = [None if H is None else S @ H for H in trk["H"]]
         prev = np.stack([core.draw_track_frame(small[t], scaled, t) for t in range(len(small))])
+        for s0, s1 in trk.get("shots", [(0, len(frames))]):     # the search boxes, in the shot they are for
+            box = next((boxes[f] for f in sorted(boxes) if s0 <= f < s1), None)
+            if box is None:
+                continue
+            p0 = (int(round(box[0] * k)), int(round(box[1] * k)))
+            p1 = (int(round(box[2] * k)), int(round(box[3] * k)))
+            for t in range(s0, s1):
+                img = np.ascontiguousarray(prev[t])
+                cv2.rectangle(img, p0, p1, (0.0, 0.85, 1.0), 2)
+                prev[t] = img
         return (trk, torch.from_numpy(prev))
 
 
@@ -165,11 +203,12 @@ class ProductTextRestoreApply:
                                   "tooltip": "Follow small changes the video model made to the layout (a line a bit "
                                              "lower) with a smooth correction; letters stay rigid. Can bend thin "
                                              "frame lines, so 0 (off) by default."}),
-                "replace": (["print only", "whole area"], {"default": "print only",
-                            "tooltip": "print only: only where the reference has print (plus a margin for melted "
-                                       "strokes); the clip stays untouched elsewhere, no shimmering edges. whole "
-                                       "area: the whole masked area, also wipes melted letters the reference does "
-                                       "not have there."}),
+                "replace": (["label", "print only", "whole area"], {"default": "label",
+                            "tooltip": "label: the whole print area; the melted print is removed once per shot on "
+                                       "the median of its frames (no shimmer) and filled in from the glass around "
+                                       "it, so the area has no edge of its own; shots the clip already prints right "
+                                       "stay as they are. print only: the older way, patches around the print. "
+                                       "whole area: also wipes melted letters the reference does not have there."}),
                 "print_size": ("FLOAT", {"default": 0.05, "min": 0.01, "max": 0.3, "step": 0.005,
                                          "tooltip": "Thickest stroke that still counts as print, as a fraction of the "
                                                     "print's size. Raise it for big bold lettering."}),
@@ -196,7 +235,7 @@ class ProductTextRestoreApply:
         }
 
     def apply(self, images, reference, track, reference_mask=None, occluder_masks=None, strength=1.0,
-              transfer="light", fit=0.0, replace="print only", print_size=0.05, margin=0.0, soften=1.0, edge=2.0,
+              transfer="light", fit=0.0, replace="label", print_size=0.05, margin=0.0, soften=1.0, edge=2.0,
               feather=2.0, occlusion="auto", occlusion_threshold=20.0):
         frames = _np(images)
         ref = _np(reference)[0]

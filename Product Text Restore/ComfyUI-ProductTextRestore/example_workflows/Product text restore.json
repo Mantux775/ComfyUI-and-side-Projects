@@ -1,0 +1,646 @@
+{
+ "id": "12da2ec8-d5c6-4aa9-9647-c13e8aa38154",
+ "revision": 0,
+ "last_node_id": 10,
+ "last_link_id": 15,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "LoadVideo",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadVideo"
+   },
+   "widgets_values": [
+    "your_clip.mp4",
+    "image"
+   ],
+   "title": "Load Video (your generated clip)"
+  },
+  {
+   "id": 2,
+   "type": "GetVideoComponents",
+   "pos": [
+    440,
+    0
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      2,
+      5
+     ]
+    },
+    {
+     "name": "audio",
+     "type": "AUDIO",
+     "links": [
+      10
+     ]
+    },
+    {
+     "name": "fps",
+     "type": "FLOAT",
+     "links": [
+      11,
+      14
+     ]
+    },
+    {
+     "name": "bit_depth",
+     "type": "COMBO",
+     "links": []
+    },
+    {
+     "name": "color_space",
+     "type": "COMBO",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GetVideoComponents"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 3,
+   "type": "LoadImage",
+   "pos": [
+    0,
+    470
+   ],
+   "size": [
+    400,
+    420
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      3,
+      6
+     ]
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      4,
+      8
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "your_reference.png",
+    "image"
+   ],
+   "title": "Load Image (sharp reference; paint the label as mask if it is a photo)"
+  },
+  {
+   "id": 4,
+   "type": "ProductTextRestoreTrack",
+   "pos": [
+    880,
+    0
+   ],
+   "size": [
+    400,
+    330
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 2
+    },
+    {
+     "name": "reference",
+     "type": "IMAGE",
+     "link": 3
+    },
+    {
+     "name": "reference_mask",
+     "type": "MASK",
+     "link": 4
+    },
+    {
+     "name": "product_masks",
+     "type": "MASK",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "track",
+     "type": "PTR_TRACK",
+     "links": [
+      7
+     ]
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ProductTextRestoreTrack"
+   },
+   "widgets_values": [
+    "",
+    0,
+    true,
+    1.0,
+    0.35,
+    ""
+   ]
+  },
+  {
+   "id": 5,
+   "type": "ProductTextRestoreApply",
+   "pos": [
+    1320,
+    0
+   ],
+   "size": [
+    400,
+    420
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 5
+    },
+    {
+     "name": "reference",
+     "type": "IMAGE",
+     "link": 6
+    },
+    {
+     "name": "track",
+     "type": "PTR_TRACK",
+     "link": 7
+    },
+    {
+     "name": "reference_mask",
+     "type": "MASK",
+     "link": 8
+    },
+    {
+     "name": "occluder_masks",
+     "type": "MASK",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      9
+     ]
+    },
+    {
+     "name": "mask",
+     "type": "MASK",
+     "links": []
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ProductTextRestoreApply"
+   },
+   "widgets_values": [
+    1.0,
+    "light",
+    0.0,
+    "label",
+    0.05,
+    0.0,
+    1.0,
+    2.0,
+    2.0,
+    "auto",
+    20.0
+   ]
+  },
+  {
+   "id": 6,
+   "type": "CreateVideo",
+   "pos": [
+    1760,
+    0
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 9
+    },
+    {
+     "name": "audio",
+     "type": "AUDIO",
+     "link": 10
+    },
+    {
+     "name": "fps",
+     "type": "FLOAT",
+     "link": 11,
+     "widget": {
+      "name": "fps"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CreateVideo"
+   },
+   "widgets_values": [
+    30.0,
+    "auto",
+    "sRGB",
+    "auto",
+    "none"
+   ]
+  },
+  {
+   "id": 7,
+   "type": "SaveVideo",
+   "pos": [
+    2200,
+    0
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "link": 12
+    },
+    {
+     "name": "format",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "link": null
+    },
+    {
+     "name": "codec",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SaveVideo"
+   },
+   "widgets_values": [
+    "product_text_restore/restored",
+    "auto",
+    "auto"
+   ],
+   "title": "Save Video (restored)"
+  },
+  {
+   "id": 8,
+   "type": "CreateVideo",
+   "pos": [
+    1760,
+    470
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 13
+    },
+    {
+     "name": "audio",
+     "type": "AUDIO",
+     "link": null
+    },
+    {
+     "name": "fps",
+     "type": "FLOAT",
+     "link": 14,
+     "widget": {
+      "name": "fps"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      15
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CreateVideo"
+   },
+   "widgets_values": [
+    30.0,
+    "auto",
+    "sRGB",
+    "auto",
+    "none"
+   ],
+   "title": "Create Video (preview)"
+  },
+  {
+   "id": 9,
+   "type": "SaveVideo",
+   "pos": [
+    2200,
+    470
+   ],
+   "size": [
+    400,
+    170
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "link": 15
+    },
+    {
+     "name": "format",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "link": null
+    },
+    {
+     "name": "codec",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "video",
+     "type": "VIDEO",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SaveVideo"
+   },
+   "widgets_values": [
+    "product_text_restore/tracking",
+    "auto",
+    "auto"
+   ],
+   "title": "Save Video (tracking preview)"
+  },
+  {
+   "id": 10,
+   "type": "MarkdownNote",
+   "pos": [
+    0,
+    -620
+   ],
+   "size": [
+    1300,
+    580
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "## Product Text Restore\n\nPuts the **real print** back onto a product in an AI video (MiniMax H3 product replacement, LTX, Wan ...). The video model keeps the product's shape and colour but melts its small print; this workflow does not generate letters, it copies them from a sharp reference and lays them onto the clip's own surface, with the clip's light and softness.\n\n**Use**\n1. **Load Video**: your generated clip.\n2. **Load Image**: a sharp, straight-on picture of the same product side. A packshot on a plain background works as it is. For a photo, open the mask editor (right-click > Open in MaskEditor) and paint over the label.\n3. Run. Check **tracking** (green outline = found) and **restored**.\n\n**If the print is not found or lands somewhere else** (a small bottle next to a face): give a rough box around the product in `search_boxes`, one per shot: `frame: x0,y0,x1,y1` in pixels of the clip, e.g. `30: 400,880,600,1110` (corners read in any image viewer, Paint shows them at the bottom). Several shots: one line each. The tracking preview shows the boxes in cyan.\n\n**Settings**\n- `soften` 1 = the print as soft as the clip around it (natural), 0 = sharp.\n- `replace` label = the whole print area; the melted print is removed once per shot (no shimmer) and filled in from the glass around it; shots the clip already prints right stay as they are. print only = the older patches around the print.\n- `margin` 0 = automatic: a packshot's product mask shrinks, a painted mask grows a little.\n- `print_size`: raise it for big bold lettering.\n- Hands in front of the print stay in front (`occlusion` auto).\n\nFlat prints and gently curved labels (bottles, cans from the front). A label that turns around a bottle by more than about 30 degrees needs a reference of that side.\n"
+   ],
+   "title": "Read me"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "VIDEO"
+  ],
+  [
+   2,
+   2,
+   0,
+   4,
+   0,
+   "IMAGE"
+  ],
+  [
+   3,
+   3,
+   0,
+   4,
+   1,
+   "IMAGE"
+  ],
+  [
+   4,
+   3,
+   1,
+   4,
+   2,
+   "MASK"
+  ],
+  [
+   5,
+   2,
+   0,
+   5,
+   0,
+   "IMAGE"
+  ],
+  [
+   6,
+   3,
+   0,
+   5,
+   1,
+   "IMAGE"
+  ],
+  [
+   7,
+   4,
+   0,
+   5,
+   2,
+   "PTR_TRACK"
+  ],
+  [
+   8,
+   3,
+   1,
+   5,
+   3,
+   "MASK"
+  ],
+  [
+   9,
+   5,
+   0,
+   6,
+   0,
+   "IMAGE"
+  ],
+  [
+   10,
+   2,
+   1,
+   6,
+   1,
+   "AUDIO"
+  ],
+  [
+   11,
+   2,
+   2,
+   6,
+   2,
+   "FLOAT"
+  ],
+  [
+   12,
+   6,
+   0,
+   7,
+   0,
+   "VIDEO"
+  ],
+  [
+   13,
+   4,
+   1,
+   8,
+   0,
+   "IMAGE"
+  ],
+  [
+   14,
+   2,
+   2,
+   8,
+   2,
+   "FLOAT"
+  ],
+  [
+   15,
+   8,
+   0,
+   9,
+   0,
+   "VIDEO"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.6,
+   "offset": [
+    60,
+    700
+   ]
+  }
+ },
+ "version": 0.4
+}
