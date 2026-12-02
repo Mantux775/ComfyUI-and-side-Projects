@@ -8,8 +8,7 @@ with its light and softness. A hand in front of the print stays in front.
 ![A clip from r/comfyui made with MiniMax H3: the melted print on the bottle, and the same frames with the real print](images/ampoule_h3_before_after.jpg)
 
 *Clip and reference frame from the [r/comfyui post](https://www.reddit.com/r/comfyui/comments/1ya3usy/) by u/DasonLe
-(MiniMax H3 product replacement, product: KYUNGLAB HA Plus Hydra Ampoule). The reference is a sharp frame of the real
-product from the same video.*
+(MiniMax H3 product replacement). The reference is a sharp frame of the real product from the same video.*
 
 ## Why
 
@@ -21,14 +20,17 @@ are known: they are on the reference.
 ## How it works
 
 1. **Product Text Restore: Track** finds the print in every shot (cuts are found automatically): SIFT against the
-   reference, for soft and melted shots a coarse search over sizes and angles, or product masks (e.g. SAM) or four
-   corners you give. It then follows the print frame by frame (optical flow, then ECC on the blurred layout). Every pose
-   is checked by how well the layout fits (text blocks, lines), and the corners are smoothed over time.
-2. **Product Text Restore: Apply** keeps the clip's surface and swaps only the print. Where the reference has print,
-   the clip's letters are filled in from the surface around them, and the reference print is laid on in its own
-   colours, as soft as the clip around it (measured on the strongest edges next to it, per frame). On glass the
-   reference's own background (a hand behind the bottle) is swapped for the clip's. A hand in front stays (by colour,
-   starting from the free surface). Frame lines and edges along the border of the area stay as the clip drew them.
+   reference, else a coarse search over sizes and angles (a small product, like a bottle next to a face, on a larger
+   copy of the frame), else product masks (e.g. SAM) or four corners you give. Shots still missing get a second look
+   with the product as the clip itself draws it in the shots where it was found. The print is then followed frame by
+   frame, every pose checked by how well the layout fits. On soft, melted frames the poses found against the
+   reference swim by a few pixels, worst in depth (the print tilts while the hand is still); there the print follows
+   the clip's own motion, measured from frame to frame on the whole label, and the reference only corrects its drift.
+   Frames that a screen recording repeats keep the pose of the frame they repeat.
+2. **Product Text Restore: Apply** keeps the clip's surface and swaps only the print: the clip's melted letters (also
+   where the model drew them wider than the real print) give way to its surface, and the reference's ink is laid on,
+   as soft as the clip around it. The reference's own background (glass with a hand behind it, light) stays behind. A
+   hand in front stays in front. Frame lines and edges along the border of the area stay as the clip drew them.
 
 ![Tea box made with MiniMax H3 (fictional brand): the whole box, and two lines of small print enlarged](images/tea_box_h3_before_after.jpg)
 
@@ -60,18 +62,21 @@ CPU only (AMD Ryzen 7 5700X, 64 GB RAM), Windows 11, OpenCV 4.14.
 
 | Clip | Frames | Track | Apply |
 |---|---|---|---|
-| Tea box (MiniMax H3, one shot, 1344 × 768) | 124 | 27 s (0.22 s a frame) | 25 s |
-| Clip from the post (9 shots incl. very soft close-ups, half the recording's size: 1076 × 1032) | 314 | 259 s (0.83 s a frame) | 192 s |
+| Tea box (MiniMax H3, one shot, 1344 × 768) | 124 | 41 s (0.33 s a frame) | 39 s |
+| Clip from the post from 3 s (5 shots incl. very soft close-ups, a screen recording with 86 repeated frames, half the recording's size: 1076 × 1032) | 227 | 230 s (1.0 s a frame) | 99 s |
 
-In ComfyUI the tea box workflow took about 85 s end to end (load, track, apply, save). On a synthetic clip with known
-poses and a finger over the print, the print sat within 1.2 px on average (3.1 px at most) in every frame.
+In ComfyUI the tea box workflow took about 90 s end to end (load, track, apply, save). On a synthetic clip with known
+poses and a finger over the print, the print sat within 0.8 px on average (1.1 px at most) in every frame, and 97 % of
+the finger stayed in front.
 
 ## Limits
 
 - The reference has to show the same product side. A label that turns around a bottle by more than about 30 degrees
   needs a reference of that side.
 - The reference wins: if the model moved or changed the design, the reference's layout is put back.
-- Very soft or tiny prints may not be found on their own; then connect product masks or give start corners.
+- Very soft or tiny prints may not be found on their own; then connect product masks or give start corners. A shot
+  where the print is not found clearly stays as it is (a small product in a busy frame needs a layout fit of 0.6:
+  hair, a wall or a neck reach 0.5).
 - The print is only as sharp as the clip around it (that is what makes it look natural); `soften` 0 keeps it sharp.
 
 ## License

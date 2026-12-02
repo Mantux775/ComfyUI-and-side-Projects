@@ -6,9 +6,12 @@ letters. It follows the printed surface through the clip and puts the print from
 
 1. "Product Text Restore: Track" finds the print in every shot (SIFT, else a coarse search over sizes and angles,
    else a product mask from SAM or four corners you give) and follows it (optical flow + ECC on the blurred layout,
-   checked against the reference, smoothed over time). A hand in front of the print is left out.
+   checked against the reference). On soft, melted frames the poses found against the reference swim; there the
+   print follows the clip's own motion from frame to frame, and the reference only corrects its drift. Frames a
+   screen recording repeats keep exactly the pose of the frame they repeat.
 2. "Product Text Restore: Apply" keeps the clip's own surface (colour, light, glass, softness) and only swaps the
-   letters: the melted ones are filtered out, the reference print is laid on top. A hand in front stays in front.
+   letters: the melted ones (also where they run wider than the real print) are replaced by the clip's surface, the
+   reference print is laid on top. A hand in front stays in front.
 
 Works for flat prints and gently curved labels (bottles, cans seen from the front). MIT License.
 """
@@ -104,7 +107,9 @@ class ProductTextRestoreTrack:
                 "split_shots": ("BOOLEAN", {"default": True, "tooltip": "Find cuts and search every shot anew (for "
                                                                          "montages). Off for one continuous shot."}),
                 "smooth": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 6.0, "step": 0.1,
-                                     "tooltip": "Smoothing over time in frames (centred, no lag). 0 = none."}),
+                                     "tooltip": "How calm the print moves (centred, no lag): 1 = as much as the "
+                                                "noise of each shot needs, higher = calmer. 0 = the pose found in "
+                                                "each frame, unsmoothed."}),
                 "min_fit": ("FLOAT", {"default": 0.35, "min": 0.05, "max": 0.95, "step": 0.01,
                                       "tooltip": "How well the layout must fit (0..1) before the print is put back. "
                                                  "Correctly placed: about 0.6 to 0.9."}),
