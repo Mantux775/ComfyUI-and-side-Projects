@@ -44,9 +44,10 @@ Track node:
 ```
 
 `frame: x0,y0,x1,y1` means: in frame 30 the product lies between the pixels (400, 880) and (600, 1110) of the clip. Any
-frame of the shot will do, and the box only has to be rough. Read the corners on a full-size frame of the clip in any
-image viewer (Paint shows them at the bottom left); the tracking preview is scaled down to 720 pixels wide, so its pixels
-are not the clip's. The preview draws the boxes in cyan, so you can check them.
+frame of the shot will do. The box may be rough, but at most about three times the size of the label: the label found in
+it has to be 0.3 to 2.5 times the size of the box, so a box around half the person finds nothing. Read the corners on a
+full-size frame of the clip in any image viewer (Paint shows them at the bottom left); the tracking preview is scaled
+down to 720 pixels wide, so its pixels are not the clip's. The preview draws the boxes in cyan, so you can check them.
 
 ![The search box in the Track node and the tracking preview with the box in cyan and the print found in green](images/search_box.jpg)
 
@@ -54,7 +55,7 @@ are not the clip's. The preview draws the boxes in cyan, so you can check them.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `search_boxes` | empty | A rough box around the product per shot (see above) |
+| `search_boxes` | empty | A rough box around the product per shot, at most about three times the label (see above) |
 | `replace` | label | The whole print area; `print only` is the older way with patches around the print |
 | `soften` | 1 | The print as soft as the clip around it; 0 = sharp |
 | `margin` | 0 = auto | A packshot's product mask shrinks by 7 %, a painted mask grows by 3 % |

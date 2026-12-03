@@ -136,7 +136,8 @@ class ProductTextRestoreTrack:
                 "search_boxes": ("STRING", {"default": "", "multiline": True,
                                             "tooltip": "Optional, for small products the search misses or mistakes "
                                                        "(a bottle next to a face): one rough box around the product "
-                                                       "per shot, 'frame: x0,y0,x1,y1' in pixels of the clip, e.g. "
+                                                       "per shot, at most about three times the size of the label, "
+                                                       "'frame: x0,y0,x1,y1' in pixels of the clip, e.g. "
                                                        "'30: 400,880,600,1110'. Several shots: one line each or "
                                                        "separated by ';'. The preview shows the boxes in cyan."}),
             },
