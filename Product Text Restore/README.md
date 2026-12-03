@@ -17,7 +17,7 @@ softness. A hand in front of the print stays in front. CPU only, no models.
 
 Tested with ComfyUI 0.46.0 on Windows 11.
 
-![A clip from r/comfyui made with MiniMax H3: the melted print on the bottle, and the same frames with the real print](images/bottle_h3_before_after.jpg)
+![A clip from r/comfyui made with MiniMax H3, three of its shots: the melted print on the bottle, and the same frames with the real print](images/bottle_h3_three_shots.jpg)
 
 *Clip and reference frame from the [r/comfyui post](https://www.reddit.com/r/comfyui/comments/1ya3usy/) by u/DasonLe
 (MiniMax H3 product replacement). The reference is a sharp frame of the real product from the same video.*
